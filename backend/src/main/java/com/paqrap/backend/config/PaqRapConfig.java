@@ -146,13 +146,7 @@ public class PaqRapConfig {
     }
 
     @Bean
-    public CargadorRecursos cargadorRecursosBean(@Value("${paqrap.datos.carpeta:data}") String carpetaDatos,
-            ObjectProvider<JdbcTemplate> jdbcProvider, ObjectProvider<ObjectMapper> mapperProvider) {
-        JdbcTemplate jdbc = jdbcProvider.getIfAvailable();
-        ObjectMapper mapper = mapperProvider.getIfAvailable();
-        if (jdbc != null && mapper != null) {
-            return new PostgresCargadorRecursos(carpetaDatos, "config", jdbc, mapper);
-        }
+    public CargadorRecursos cargadorRecursosBean(@Value("${paqrap.datos.carpeta:data}") String carpetaDatos) {
         return cargadorRecursos(carpetaDatos);
     }
 

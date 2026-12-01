@@ -2,6 +2,18 @@ import { create } from 'zustand';
 import { Point } from '../types';
 import { FILTROS_VACIOS, FiltrosMapa, GrupoFiltro } from '../utils/filtrosMapa';
 
+/** Ajusta (rawX, rawY) para que forme un tramo estrictamente horizontal o vertical desde `prev`. */
+export function ajustarNodoOrtogonal(
+  prev: { x: number; y: number } | undefined,
+  rawX: number,
+  rawY: number,
+): { x: number; y: number } {
+  if (!prev) return { x: rawX, y: rawY };
+  return Math.abs(rawX - prev.x) >= Math.abs(rawY - prev.y)
+    ? { x: rawX, y: prev.y }
+    : { x: prev.x, y: rawY };
+}
+
 export interface MapLayersState {
   projectedRoutes: boolean;
   blockedStreets: boolean;
@@ -29,9 +41,22 @@ interface MapState {
    * mientras su lista sigue en el panel); el panel lo atiende al montarse y lo limpia. */
   solicitudPanel: 'operation' | 'fleet' | 'shipments' | null;
   realtimePositions: Record<string, Point>;
+  /** Modo de selección de punto en el mapa al crear un pedido o bloqueo en DIA_A_DIA. */
+  modoSeleccionMapa: 'pedido' | 'bloqueo' | null;
+  puntoSeleccionadoMapa: { x: number; y: number; n: number } | null;
+  nodosBloqueoBorrador: Array<{ x: number; y: number }>;
   zoomLevel: number;
   panOffset: Point;
   // Acciones (siempre inmutables)
+  iniciarSeleccionMapa: (modo: 'pedido' | 'bloqueo' | null) => void;
+  registrarPuntoMapa: (x: number, y: number) => void;
+  limpiarPuntoMapa: () => void;
+  iniciarSeleccionBloqueo: (iniciales: Array<{ x: number; y: number }>) => void;
+  agregarNodoBloqueoBorrador: (x: number, y: number) => void;
+  deshacerNodoBloqueoBorrador: () => void;
+  quitarNodoBloqueoBorrador: (index: number) => void;
+  vaciarNodosBloqueoBorrador: () => void;
+  limpiarBloqueoBorrador: () => void;
   setSelectedVehicleId: (id: string | null) => void;
   /** Selecciona el vehículo que lleva (o entregó) un pedido y recuerda ese pedido (pedidoOrigenId). */
   irAVehiculoDePedido: (vehicleId: string, orderId: string) => void;
@@ -70,8 +95,52 @@ export const useMapStore = create<MapState>((set) => ({
   solicitudCentrado: null,
   solicitudPanel: null,
   realtimePositions: {},
+  modoSeleccionMapa: null,
+  puntoSeleccionadoMapa: null,
+  nodosBloqueoBorrador: [],
   zoomLevel: 1,
   panOffset: { x: 0, y: 0 },
+  iniciarSeleccionMapa: (modo) => set({ modoSeleccionMapa: modo }),
+  registrarPuntoMapa: (x, y) =>
+    set((state) => ({
+      puntoSeleccionadoMapa: { x, y, n: (state.puntoSeleccionadoMapa?.n ?? 0) + 1 },
+    })),
+  limpiarPuntoMapa: () => set({ modoSeleccionMapa: null, puntoSeleccionadoMapa: null }),
+  iniciarSeleccionBloqueo: (iniciales) =>
+    set({ modoSeleccionMapa: 'bloqueo', nodosBloqueoBorrador: iniciales }),
+  agregarNodoBloqueoBorrador: (rawX, rawY) =>
+    set((state) => {
+      const lista = state.nodosBloqueoBorrador;
+      const ultimo = lista[lista.length - 1];
+      const ajustado = ajustarNodoOrtogonal(ultimo, rawX, rawY);
+      if (ultimo && ultimo.x === ajustado.x && ultimo.y === ajustado.y) return state;
+      // Polilínea abierta: el último nodo no puede coincidir con el primero
+      if (lista.length >= 2 && lista[0].x === ajustado.x && lista[0].y === ajustado.y) return state;
+      // Si continúa sobre el mismo eje que el tramo anterior, fusiona la esquina intermedia
+      if (lista.length >= 2) {
+        const penultimo = lista[lista.length - 2];
+        const mismoEjeX = penultimo.x === ultimo.x && ultimo.x === ajustado.x;
+        const mismoEjeY = penultimo.y === ultimo.y && ultimo.y === ajustado.y;
+        if (mismoEjeX || mismoEjeY) {
+          if (penultimo.x === ajustado.x && penultimo.y === ajustado.y) {
+            return { nodosBloqueoBorrador: lista.slice(0, -1) };
+          }
+          return { nodosBloqueoBorrador: [...lista.slice(0, -1), ajustado] };
+        }
+      }
+      return { nodosBloqueoBorrador: [...lista, ajustado] };
+    }),
+  deshacerNodoBloqueoBorrador: () =>
+    set((state) => ({
+      nodosBloqueoBorrador: state.nodosBloqueoBorrador.slice(0, -1),
+    })),
+  quitarNodoBloqueoBorrador: (index) =>
+    set((state) => ({
+      // Trunca desde el nodo pulsado en adelante para no dejar nunca una diagonal intermedia
+      nodosBloqueoBorrador: state.nodosBloqueoBorrador.slice(0, index),
+    })),
+  vaciarNodosBloqueoBorrador: () => set({ nodosBloqueoBorrador: [] }),
+  limpiarBloqueoBorrador: () => set({ modoSeleccionMapa: null, nodosBloqueoBorrador: [] }),
   setSelectedVehicleId: (id) =>
     set((state) => ({
       selectedVehicleId: id,

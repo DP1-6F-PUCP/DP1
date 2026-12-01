@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Car, Clock, LocateFixed, Package, PackageCheck, Search, X } from 'lucide-react';
+import { Car, Clock, LocateFixed, Package, PackageCheck, PackagePlus, Search, X } from 'lucide-react';
 import { Faltan } from '../components/Faltan';
+import { CrearPedidoModal } from '../features/pedidos/components/CrearPedidoModal';
 import { useEstadoVisual } from '../engine/useEstadoVisual';
 import { useMapStore } from '../store/mapStore';
 import { useScenarioStore } from '../store/scenarioStore';
@@ -68,7 +69,11 @@ const Chip: React.FC<{ activo: boolean; onClick: () => void; hex?: string; title
 export const PedidosPage: React.FC = () => {
   const navigate = useNavigate();
   const { orders, ordersOmitted = 0, vehicles, warehouses, marcaVisibleMs } = useEstadoVisual();
+  const ejecucion = useScenarioStore((s) => s.ejecucion);
   const scenarioStartMs = useScenarioStore((s) => s.scenarioStartMs());
+  const [modalPedidoAbierto, setModalPedidoAbierto] = useState(false);
+  const puedeCrearPedido = ejecucion?.tipoEscenario === 'DIA_A_DIA'
+    && (ejecucion.estado === 'INICIADA' || ejecucion.estado === 'EN_CURSO' || ejecucion.estado === 'PAUSADA');
   const setSelectedOrderId = useMapStore((s) => s.setSelectedOrderId);
   const centrarEn = useMapStore((s) => s.centrarEn);
 
@@ -184,6 +189,17 @@ export const PedidosPage: React.FC = () => {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {puedeCrearPedido && (
+              <button
+                type="button"
+                id="btn-crear-pedido-pagina"
+                onClick={() => setModalPedidoAbierto(true)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-cyan-600 px-3 text-xs font-semibold text-white transition hover:bg-cyan-500"
+              >
+                <PackagePlus className="h-3.5 w-3.5" aria-hidden />
+                Crear pedido
+              </button>
+            )}
             {/* El instante contra el que se calculan estados, periodos y "Faltan" (el del mapa). */}
             <span className={`inline-flex items-center gap-1.5 rounded-lg border ${BORDE} bg-[var(--color-surface)] px-2.5 py-1 text-sm ${TEXTO}`}
               title="Hora visible del mapa: estados, periodos y «Faltan» se calculan a este instante">
@@ -199,6 +215,7 @@ export const PedidosPage: React.FC = () => {
             </span>
           </div>
         </div>
+        <CrearPedidoModal abierto={modalPedidoAbierto} onCerrar={() => setModalPedidoAbierto(false)} />
 
         <div className={`flex flex-wrap items-center gap-3 rounded-xl border ${BORDE} bg-[var(--color-surface)] p-3 shadow-sm`}>
           <div className="relative min-w-[240px] flex-1">

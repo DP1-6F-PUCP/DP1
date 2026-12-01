@@ -1,9 +1,14 @@
 package com.paqrap.backend.controller;
 
 import com.paqrap.backend.dto.ApiResponseDTO;
+import com.paqrap.backend.dto.CrearBloqueoRequestDTO;
+import com.paqrap.backend.dto.CrearPedidoRequestDTO;
 import com.paqrap.backend.dto.EjecucionEscenarioDTO;
 import com.paqrap.backend.dto.ProgramarSolicitudRequestDTO;
 import com.paqrap.backend.dto.SeleccionarEscenarioRequestDTO;
+import com.paqrap.dominio.Nodo;
+import com.paqrap.exposicion.BloqueoDTO;
+import com.paqrap.exposicion.PedidoDTO;
 import com.paqrap.exposicion.ServicioPlanificacion;
 import com.paqrap.simulador.EjecucionEscenario;
 import com.paqrap.simulador.SolicitudOperacion;
@@ -100,6 +105,33 @@ public class SimulacionController {
         log.info("Solicitud programada sobre escenario {}: {} -> {} ({})", id, request.tipoSolicitud(),
                 request.entidadObjetivo(), request.valorNuevo());
         return ApiResponseDTO.of(null);
+    }
+
+    @PostMapping("/api/escenarios/{id}/pedidos")
+    public ResponseEntity<ApiResponseDTO<PedidoDTO>> crearPedido(@PathVariable String id,
+            @Valid @RequestBody CrearPedidoRequestDTO request) {
+        PedidoDTO creado = servicioPlanificacion.crearPedidoEnVivo(id, request.idCliente(), request.posX(),
+                request.posY(), request.cantidadSolicitada(), request.horasLimite());
+        log.info("Pedido creado en vivo sobre escenario {}: {} ({}, {}) cant={} plazo={}h ingreso={}", id,
+                creado.idPedido(), creado.posX(), creado.posY(), creado.cantidadSolicitada(), creado.horasLimite(),
+                creado.fechaIngreso());
+        return ResponseEntity.created(URI.create("/api/pedidos/" + creado.idPedido()))
+                .body(ApiResponseDTO.of(creado));
+    }
+
+    @PostMapping("/api/escenarios/{id}/bloqueos")
+    public ResponseEntity<ApiResponseDTO<BloqueoDTO>> crearBloqueo(@PathVariable String id,
+            @Valid @RequestBody CrearBloqueoRequestDTO request) {
+        List<Nodo> nodos = request.nodos().stream().map(n -> new Nodo(n.x(), n.y())).toList();
+        LocalDateTime fechaInicio = request.fechaInicio() != null
+                ? LocalDateTime.ofInstant(request.fechaInicio(), ZoneOffset.UTC)
+                : null;
+        LocalDateTime fechaFin = LocalDateTime.ofInstant(request.fechaFin(), ZoneOffset.UTC);
+        BloqueoDTO creado = servicioPlanificacion.crearBloqueoEnVivo(id, nodos, fechaInicio, fechaFin);
+        log.info("Bloqueo creado en vivo sobre escenario {}: {} nodos, {} -> {}", id, creado.secuenciaNodos().size(),
+                creado.fechaInicio(), creado.fechaFin());
+        return ResponseEntity.created(URI.create("/api/escenarios/" + id + "/bloqueos"))
+                .body(ApiResponseDTO.of(creado));
     }
 
     @GetMapping("/api/escenarios/{id}")
