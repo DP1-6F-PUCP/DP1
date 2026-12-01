@@ -1,15 +1,14 @@
 import React from 'react';
-import { CircleParking, Coffee, Eye, EyeOff, Filter, Layers, MapPin, Navigation, Wrench, X } from 'lucide-react';
+import { Eye, EyeOff, Filter, Layers, MapPin, X } from 'lucide-react';
 import { AlmacenSolido, EstrellaCentral } from './AlmacenSolido';
 import { FaBicycle, FaCarSide, FaMotorcycle } from 'react-icons/fa';
-import { DistintivoAveria } from '../../features/flota/components/piezas';
 import type { BreakdownType } from '../../types';
 import { WAREHOUSE_STOCK_COLORS } from '../../utils/warehouseStock';
 import { useEstadoVisual } from '../../engine/useEstadoVisual';
 import { MapLayersState, useMapStore } from '../../store/mapStore';
 import { useAyuda } from './useAyuda';
 import { useUmbrales } from '../../store/umbralesStore';
-import { estadoVehiculo, GrupoFiltro, hayFiltros, nivelAlmacen, nivelCarga, SEMAFORO_CARGA } from '../../utils/filtrosMapa';
+import { GrupoFiltro, hayFiltros, nivelAlmacen, nivelCarga, SEMAFORO_CARGA } from '../../utils/filtrosMapa';
 
 /*
  * Colores tomados de LeafletManhattanMap (marcadores, rutas y bloqueos) y de warehouseStock: si
@@ -17,13 +16,13 @@ import { estadoVehiculo, GrupoFiltro, hayFiltros, nivelAlmacen, nivelCarga, SEMA
  */
 // Semáforo de capacidad del vehículo (color del ícono en el mapa, ver SEMAFORO_CARGA): las barras
 // dicen cuánto lleva y el color, cuánta capacidad le queda (verde libre, rojo lleno).
-const CARGA = (['baja', 'media', 'alta'] as const).map((valor, i) => ({
+export const CARGA = (['baja', 'media', 'alta'] as const).map((valor, i) => ({
   valor, barras: i + 1, hex: SEMAFORO_CARGA[valor].hex, label: SEMAFORO_CARGA[valor].label,
 }));
-const GRIS_ALMACEN = '#6B7280';
+export const GRIS_ALMACEN = '#6B7280';
 // Descripción de cada tipo para la ayuda al pasar el mouse (mismas reglas que
 // utils/vehicleBreakdown.BREAKDOWN_LEVEL_CONFIGS, en versión corta).
-const AVERIAS: Array<{
+export const AVERIAS: Array<{
   tipo: BreakdownType;
   valor: string;
   hex: string;
@@ -46,13 +45,13 @@ const AVERIAS: Array<{
       'Fuera de servicio al menos 2 días'],
   },
 ];
-const PEDIDOS = [
+export const PEDIDOS = [
   { valor: 'on_time', hex: '#10B981', label: 'A tiempo' },
   { valor: 'at_risk', hex: '#F59E0B', label: 'En riesgo' },
   { valor: 'delayed', hex: '#F43F5E', label: 'Retrasado' },
   { valor: 'collapsed', hex: '#991B1B', label: 'Colapsado' },
 ];
-const ALMACENES = (['high', 'medium', 'low', 'empty'] as const).map((nivel) => ({ valor: nivel, ...WAREHOUSE_STOCK_COLORS[nivel] }));
+export const ALMACENES = (['high', 'medium', 'low', 'empty'] as const).map((nivel) => ({ valor: nivel, ...WAREHOUSE_STOCK_COLORS[nivel] }));
 
 /**
  * Bloque de la leyenda: título y sus filas, separado del anterior por una línea. Con `capas`, el
@@ -90,9 +89,9 @@ const Seccion: React.FC<{ titulo: string; capas?: Array<keyof MapLayersState>; c
 };
 
 /** Fila de elementos del mismo tipo (una escala o un conjunto), en columnas iguales y en orden. */
-const Fila: React.FC<{ columnas: 1 | 2 | 3; rotulo?: string; children: React.ReactNode }> = ({ columnas, rotulo, children }) => (
+const Fila: React.FC<{ columnas: 1 | 2 | 3; rotulo?: string; ayuda?: string; children: React.ReactNode }> = ({ columnas, rotulo, ayuda, children }) => (
   <div>
-    {rotulo && <div className="mb-0.5 text-[10px] text-slate-500">{rotulo}</div>}
+    {rotulo && <div className="mb-0.5 text-[10px] text-slate-500" title={ayuda}>{rotulo}</div>}
     <ul className={`grid gap-x-1 gap-y-0.5 ${columnas === 3 ? 'grid-cols-3' : columnas === 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
       {children}
     </ul>
@@ -170,12 +169,12 @@ const Item: React.FC<{
   return <li className={`${base}`}>{contenido}</li>;
 };
 
-const Punto: React.FC<{ hex: string }> = ({ hex }) => (
+export const Punto: React.FC<{ hex: string }> = ({ hex }) => (
   <span className="block h-3 w-3 rounded-[3px]" style={{ backgroundColor: hex }} />
 );
 
 /** Nivel de carga como 3 barras ascendentes (las llenas = cuánto lleva), con el color del semáforo. */
-const NivelCarga: React.FC<{ barras: number; hex: string }> = ({ barras, hex }) => (
+export const NivelCarga: React.FC<{ barras: number; hex: string }> = ({ barras, hex }) => (
   <svg width="14" height="12" viewBox="0 0 14 12" aria-hidden>
     {[0, 1, 2].map((i) => (
       <rect key={i} x={1 + i * 4.5} y={8 - i * 3} width="3" height={4 + i * 3} rx="0.8"
@@ -191,7 +190,7 @@ const Linea: React.FC<{ color: string; punteada?: boolean; grosor?: number }> = 
   </svg>
 );
 
-const contar = <T,>(lista: T[], clave: (x: T) => string): Record<string, number> => {
+export const contar = <T,>(lista: T[], clave: (x: T) => string): Record<string, number> => {
   const c: Record<string, number> = {};
   for (const x of lista) { const k = clave(x); c[k] = (c[k] ?? 0) + 1; }
   return c;
@@ -213,7 +212,6 @@ export const LeyendaCapas: React.FC = () => {
 
   const nTipo = contar(vehicles, (v) => v.type);
   const nCarga = contar(vehicles, nivelCarga);
-  const nEstado = contar(vehicles, estadoVehiculo);
   const nPedido = contar(orders.filter((o) => o.status !== 'delivered'), (o) => o.status);
   const nAlmacen = contar(warehouses, nivelAlmacen);
 
@@ -221,7 +219,8 @@ export const LeyendaCapas: React.FC = () => {
     <div className="select-none text-slate-100">
       <div className="flex items-center gap-1.5 px-3 pb-1 pt-2.5">
         <Layers className="h-4 w-4 shrink-0 text-cyan-400" aria-hidden />
-        <span className="text-xs font-semibold text-slate-200">Capas y leyenda</span>
+        <span className="text-xs font-semibold text-slate-200"
+          title="Click en un título: ocultar la sección · en un elemento: ver solo eso">Capas y leyenda</span>
         {filtrando && (
           <button
             type="button"
@@ -235,48 +234,21 @@ export const LeyendaCapas: React.FC = () => {
       </div>
       {/* Alto máximo: lo que queda de pantalla bajo el botón Capas; si no alcanza, se desplaza por dentro. */}
       <div className="max-h-[max(200px,calc(100vh-240px))] space-y-2 overflow-y-auto px-3 pb-2.5">
-        <p className="text-[10px] leading-snug text-slate-500">
-          Click en un título para ocultar la sección · en un elemento para ver solo eso
-        </p>          <Seccion titulo="Vehículos" capas={['vehicles']}>
+          <Seccion titulo="Vehículos" capas={['vehicles']}>
             <Fila columnas={3} rotulo="Tipo">
               <Item grupo="vehTipo" valor="car" cantidad={nTipo.car ?? 0} simbolo={<FaCarSide className="h-3.5 w-3.5 text-slate-300" />}>Auto</Item>
               <Item grupo="vehTipo" valor="motorcycle" cantidad={nTipo.motorcycle ?? 0} simbolo={<FaMotorcycle className="h-3.5 w-3.5 text-slate-300" />}>Moto</Item>
               <Item grupo="vehTipo" valor="bicycle" cantidad={nTipo.bicycle ?? 0} simbolo={<FaBicycle className="h-3.5 w-3.5 text-slate-300" />}>Bici</Item>
             </Fila>
-            <Fila columnas={3} rotulo={`Capacidad (lleno ≥ ${umbrales.cargaAlta} %, libre < ${umbrales.cargaMedia} %)`}>
+            <Fila columnas={3} rotulo="Capacidad" ayuda={`Lleno ≥ ${umbrales.cargaAlta} % · libre < ${umbrales.cargaMedia} %`}>
               {CARGA.map((c) => (
                 <Item key={c.valor} grupo="vehCarga" valor={c.valor} cantidad={nCarga[c.valor] ?? 0} simbolo={<NivelCarga barras={c.barras} hex={c.hex} />}>{c.label}</Item>
               ))}
             </Fila>
-            <Fila columnas={2} rotulo="Estado">
-              <Item grupo="vehEstado" valor="en_ruta" cantidad={nEstado.en_ruta ?? 0} simbolo={<Navigation className="h-3 w-3 text-slate-300" />}>Viajando</Item>
-              <Item grupo="vehEstado" valor="entregando" cantidad={nEstado.entregando ?? 0} simbolo={
-                <span className="vehiculo-entregando"><span className="glifo-pulso block h-3 w-3 rounded-[3px] bg-slate-300" /></span>
-              }>Entregando</Item>
-              <Item grupo="vehEstado" valor="almacen" cantidad={nEstado.almacen ?? 0} simbolo={<Punto hex={GRIS_ALMACEN} />}>Va al almacén</Item>
-              <Item grupo="vehEstado" valor="refrigerio" cantidad={nEstado.refrigerio ?? 0} simbolo={
-                <span className="flex h-4 w-4 items-center justify-center rounded-full border border-white bg-[#FBBF24]">
-                  <Coffee className="h-2.5 w-2.5 text-slate-800" strokeWidth={2.8} />
-                </span>
-              }>Refrigerio</Item>
-              <Item grupo="vehEstado" valor="disponible" cantidad={nEstado.disponible ?? 0} simbolo={<CircleParking className="h-3.5 w-3.5 text-slate-300" />}>Disponible</Item>
-              <Item grupo="vehEstado" valor="mantenimiento" cantidad={nEstado.mantenimiento ?? 0} simbolo={<Wrench className="h-3 w-3 text-slate-300" />}>Mantenimiento</Item>
+            <Fila columnas={1}>
               <Item simbolo={
                 <span className="flex h-4 w-4 items-center justify-center rounded-full border-[1.5px] border-white bg-[#1F3864] text-[8px] font-bold text-white">3</span>
               }>Detenidos juntos</Item>
-            </Fila>
-            <Fila columnas={3} rotulo="Avería">
-              {AVERIAS.map((a) => (
-                <Item key={a.valor} grupo="vehEstado" valor={a.valor} cantidad={nEstado[a.valor] ?? 0}
-                  simbolo={<DistintivoAveria tipo={a.tipo} size={16} />}
-                  globo={
-                    <>
-                      <div className="font-semibold" style={{ color: a.hex }}>{a.titulo}</div>
-                      {a.lineas.map((linea) => <div key={linea} className="text-slate-300">{linea}</div>)}
-                      <div className="pt-0.5 text-slate-400">Click: mostrar solo estos en el mapa</div>
-                    </>
-                  }>{a.label}</Item>
-              ))}
             </Fila>
           </Seccion>
 
@@ -290,7 +262,7 @@ export const LeyendaCapas: React.FC = () => {
           </Seccion>
 
           <Seccion titulo="Almacenes" capas={['warehouses']}>
-            <Fila columnas={2} rotulo="Color según su stock">
+            <Fila columnas={2} rotulo="Stock">
               {ALMACENES.map((a) => (
                 <Item key={a.valor} grupo="almacen" valor={a.valor} cantidad={nAlmacen[a.valor] ?? 0}
                   simbolo={<AlmacenSolido color={a.hex} size={15} />}>{a.label}</Item>
@@ -301,8 +273,8 @@ export const LeyendaCapas: React.FC = () => {
 
           <Seccion titulo="Calles" capas={['projectedRoutes', 'blockedStreets']}>
             <Fila columnas={1}>
-              <Item capa="projectedRoutes" simbolo={<Linea color="#64748b" punteada />}>Ruta planificada de un vehículo</Item>
-              <Item simbolo={<Linea color="#38bdf8" grosor={3.5} />}>Ruta del vehículo o pedido seleccionado</Item>
+              <Item capa="projectedRoutes" simbolo={<Linea color="#64748b" punteada />}>Ruta planificada</Item>
+              <Item simbolo={<Linea color="#38bdf8" grosor={3.5} />}>Ruta seleccionada</Item>
               <Item capa="blockedStreets" simbolo={<Linea color="#C62828" grosor={3.2} />}>Calle bloqueada</Item>
             </Fila>
           </Seccion>
