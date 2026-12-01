@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ChevronDown, Wrench } from 'lucide-react';
 import type { BreakdownType, Vehicle } from '../../../types';
 import { OPCIONES_AVERIA, type Averiable } from '../flotaUtils';
+import { DistintivoAveria } from './piezas';
 
 const ANCHO = 248;
 
@@ -133,8 +134,7 @@ export const BotonAveria: React.FC<Props> = ({ vehiculo, estado, ocupado, onAver
                 onClick={() => { onAveriar(vehiculo, o.tipo); cerrar(); }}
                 className="flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition hover:bg-slate-100 focus-visible:bg-slate-100 focus-visible:outline-none dark:hover:bg-slate-800 dark:focus-visible:bg-slate-800"
               >
-                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.5px] bg-white text-[8px] font-extrabold"
-                  style={{ borderColor: o.hex, color: o.hex }} aria-hidden>A{o.tipo}</span>
+                <DistintivoAveria tipo={o.tipo} size={20} className="mt-0.5" />
                 <span className="min-w-0">
                   <span className="block text-xs font-semibold">{o.titulo}</span>
                   <span className="block text-[11px] text-slate-500 dark:text-slate-400">{o.detalle}</span>

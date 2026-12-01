@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Wrench } from 'lucide-react';
+import { DistintivoAveria } from '../../features/flota/components/piezas';
 import { BreakdownType, Vehicle } from '../../types';
 import { useVehicles } from '../../features/vehiculos/hooks/useVehicles';
 import { useAveriable } from '../../features/flota/useAveriable';
@@ -8,8 +9,8 @@ import { confirmar } from '../Confirmacion';
 /* Mismos colores que el distintivo de avería del mapa (BREAKDOWN_COLORS) y la leyenda. */
 const OPCIONES: Array<{ tipo: BreakdownType; color: string; titulo: string; detalle: string }> = [
   { tipo: 1, color: '#8B5CF6', titulo: 'Tipo 1 · menor', detalle: '2 h, se repara en el lugar' },
-  { tipo: 2, color: '#EC4899', titulo: 'Tipo 2 · intermedia', detalle: 'Hasta fin del siguiente turno' },
-  { tipo: 3, color: '#14B8A6', titulo: 'Tipo 3 · mayor', detalle: '≥ 2 días, va al almacén central' },
+  { tipo: 2, color: '#F97316', titulo: 'Tipo 2 · intermedia', detalle: 'Hasta fin del siguiente turno' },
+  { tipo: 3, color: '#EF4444', titulo: 'Tipo 3 · mayor', detalle: '≥ 2 días, va al almacén central' },
 ];
 
 const ANCHO = 232;
@@ -108,8 +109,7 @@ export const MenuAveriaVehiculo: React.FC<Props> = ({ vehiculo, punto, onCerrar 
               onClick={() => void inducir(o.tipo)}
               className="flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition hover:bg-slate-800 focus-visible:bg-slate-800 focus-visible:outline-none disabled:opacity-50"
             >
-              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.5px] bg-white text-[8px] font-extrabold"
-                style={{ borderColor: o.color, color: o.color }}>A{o.tipo}</span>
+              <DistintivoAveria tipo={o.tipo} size={20} className="mt-0.5" />
               <span className="min-w-0">
                 <span className="block text-xs font-semibold text-slate-100">{o.titulo}</span>
                 <span className="block text-[11px] text-slate-400">{o.detalle}</span>

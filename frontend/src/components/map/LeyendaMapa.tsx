@@ -1,7 +1,9 @@
 import React from 'react';
-import { Car, CircleParking, Coffee, Eye, EyeOff, Filter, Layers, MapPin, Navigation, Wrench, X } from 'lucide-react';
+import { CircleParking, Coffee, Eye, EyeOff, Filter, Layers, MapPin, Navigation, Wrench, X } from 'lucide-react';
 import { AlmacenSolido, EstrellaCentral } from './AlmacenSolido';
-import { FaBicycle, FaMotorcycle } from 'react-icons/fa';
+import { FaBicycle, FaCarSide, FaMotorcycle } from 'react-icons/fa';
+import { DistintivoAveria } from '../../features/flota/components/piezas';
+import type { BreakdownType } from '../../types';
 import { WAREHOUSE_STOCK_COLORS } from '../../utils/warehouseStock';
 import { useEstadoVisual } from '../../engine/useEstadoVisual';
 import { MapLayersState, useMapStore } from '../../store/mapStore';
@@ -21,18 +23,25 @@ const CARGA = (['baja', 'media', 'alta'] as const).map((valor, i) => ({
 const GRIS_ALMACEN = '#6B7280';
 // Descripción de cada tipo para la ayuda al pasar el mouse (mismas reglas que
 // utils/vehicleBreakdown.BREAKDOWN_LEVEL_CONFIGS, en versión corta).
-const AVERIAS = [
+const AVERIAS: Array<{
+  tipo: BreakdownType;
+  valor: string;
+  hex: string;
+  label: string;
+  titulo: string;
+  lineas: string[];
+}> = [
   {
-    valor: 'averia1', hex: '#8B5CF6', texto: 'A1', label: 'Tipo 1', titulo: 'Avería tipo 1 · menor',
+    tipo: 1, valor: 'averia1', hex: '#8B5CF6', label: 'Tipo 1', titulo: 'Avería tipo 1 · menor',
     lineas: ['Se repara en el lugar: 2 h detenido', 'Luego sigue con su ruta'],
   },
   {
-    valor: 'averia2', hex: '#EC4899', texto: 'A2', label: 'Tipo 2', titulo: 'Avería tipo 2 · intermedia',
+    tipo: 2, valor: 'averia2', hex: '#F97316', label: 'Tipo 2', titulo: 'Avería tipo 2 · intermedia',
     lineas: ['Hasta 4 h en el lugar; luego pasa al almacén central',
       'Vuelve al final del siguiente turno'],
   },
   {
-    valor: 'averia3', hex: '#14B8A6', texto: 'A3', label: 'Tipo 3', titulo: 'Avería tipo 3 · mayor',
+    tipo: 3, valor: 'averia3', hex: '#EF4444', label: 'Tipo 3', titulo: 'Avería tipo 3 · mayor',
     lineas: ['4 h en el lugar; luego pasa al almacén central',
       'Fuera de servicio al menos 2 días'],
   },
@@ -230,7 +239,7 @@ export const LeyendaCapas: React.FC = () => {
           Click en un título para ocultar la sección · en un elemento para ver solo eso
         </p>          <Seccion titulo="Vehículos" capas={['vehicles']}>
             <Fila columnas={3} rotulo="Tipo">
-              <Item grupo="vehTipo" valor="car" cantidad={nTipo.car ?? 0} simbolo={<Car className="h-3.5 w-3.5 text-slate-300" />}>Auto</Item>
+              <Item grupo="vehTipo" valor="car" cantidad={nTipo.car ?? 0} simbolo={<FaCarSide className="h-3.5 w-3.5 text-slate-300" />}>Auto</Item>
               <Item grupo="vehTipo" valor="motorcycle" cantidad={nTipo.motorcycle ?? 0} simbolo={<FaMotorcycle className="h-3.5 w-3.5 text-slate-300" />}>Moto</Item>
               <Item grupo="vehTipo" valor="bicycle" cantidad={nTipo.bicycle ?? 0} simbolo={<FaBicycle className="h-3.5 w-3.5 text-slate-300" />}>Bici</Item>
             </Fila>
@@ -258,16 +267,15 @@ export const LeyendaCapas: React.FC = () => {
             </Fila>
             <Fila columnas={3} rotulo="Avería">
               {AVERIAS.map((a) => (
-                <Item key={a.valor} grupo="vehEstado" valor={a.valor} cantidad={nEstado[a.valor] ?? 0} simbolo={
-                  <span className="flex h-4 w-4 items-center justify-center rounded-full border-[1.5px] bg-white text-[7px] font-extrabold"
-                    style={{ borderColor: a.hex, color: a.hex }}>{a.texto}</span>
-                } globo={
-                  <>
-                    <div className="font-semibold" style={{ color: a.hex }}>{a.titulo}</div>
-                    {a.lineas.map((linea) => <div key={linea} className="text-slate-300">{linea}</div>)}
-                    <div className="pt-0.5 text-slate-400">Click: mostrar solo estos en el mapa</div>
-                  </>
-                }>{a.label}</Item>
+                <Item key={a.valor} grupo="vehEstado" valor={a.valor} cantidad={nEstado[a.valor] ?? 0}
+                  simbolo={<DistintivoAveria tipo={a.tipo} size={16} />}
+                  globo={
+                    <>
+                      <div className="font-semibold" style={{ color: a.hex }}>{a.titulo}</div>
+                      {a.lineas.map((linea) => <div key={linea} className="text-slate-300">{linea}</div>)}
+                      <div className="pt-0.5 text-slate-400">Click: mostrar solo estos en el mapa</div>
+                    </>
+                  }>{a.label}</Item>
               ))}
             </Fila>
           </Seccion>

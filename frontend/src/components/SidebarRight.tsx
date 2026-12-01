@@ -10,7 +10,6 @@ import {
   ChevronLeft,
   ChevronDown,
   ChevronUp,
-  Car,
   Warehouse as WarehouseIcon,
   Package,
   MapPin,
@@ -36,7 +35,7 @@ import {
   getBreakdownLevelConfig,
   VEHICLE_TYPE_META,
 } from '../utils/vehicleStatus';
-import { FaBicycle, FaMotorcycle } from 'react-icons/fa';
+import { FaBicycle, FaCarSide, FaMotorcycle } from 'react-icons/fa';
 import { useUmbrales } from '../store/umbralesStore';
 import { nivelCargaPct, SEMAFORO_CARGA } from '../utils/filtrosMapa';
 import { getWarehouseStockStatus } from '../utils/warehouseStock';
@@ -422,7 +421,7 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                     : 'bg-slate-800/60 text-slate-400 hover:text-slate-200 hover:bg-slate-800 border border-slate-700/50'
                 }`}
               >
-                <Car className="h-3.5 w-3.5" />
+                <FaCarSide className="h-3.5 w-3.5" />
                 <span>Flota</span>
               </button>
               <button
@@ -563,7 +562,7 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                                   }}
                                   className="inline-flex items-center gap-1 rounded-lg border border-blue-500/40 bg-blue-500/10 px-2 py-1 text-[10px] font-semibold text-blue-300 hover:bg-blue-500/20"
                                 >
-                                  <Car className="h-3 w-3" /> {vehicle.code}
+                                  <FaCarSide className="h-3 w-3" /> {vehicle.code}
                                 </button>
                               ) : vehicleId ? (
                                 <span className="font-mono-code text-[10px] text-slate-300">{vehicleId}</span>
@@ -601,7 +600,7 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                   <div className="space-y-2.5">
                     {vehiculoFicha.length === 0 ? (
                       <div className="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-slate-400">
-                        <Car className="mx-auto mb-2 h-7 w-7 text-slate-600" />
+                        <FaCarSide className="mx-auto mb-2 h-7 w-7 text-slate-600" />
                         <p className="font-medium text-slate-300">Ningún vehículo seleccionado</p>
                         <p className="mt-1 text-[11px]">Haz click en un vehículo del mapa o elige uno en Flota.</p>
                       </div>
@@ -682,7 +681,7 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                                   isReturning ? 'bg-slate-600/30 text-slate-300' : typeMeta.badgeClass
                                 }`}>
                                   {v.type === 'car' ? (
-                                    <Car className="h-4 w-4" />
+                                    <FaCarSide className="h-4 w-4" />
                                   ) : v.type === 'motorcycle' ? (
                                     <FaMotorcycle className="h-4 w-4" />
                                   ) : (
@@ -1164,7 +1163,7 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                   </StaticSection>
 
                   {/* SEMÁFORO DE FLOTA */}
-                  {false && <StaticSection title="Semáforo de flota" icon={<Car className="h-3.5 w-3.5 text-blue-400" />} badge={vehicles.length}>
+                  {false && <StaticSection title="Semáforo de flota" icon={<FaCarSide className="h-3.5 w-3.5 text-blue-400" />} badge={vehicles.length}>
                     {(() => {
                       const currentTimestamp = estadoRaw?.marcaTiempoActual;
                       const executionStart = ejecucion?.fechaInicioSimulada;
@@ -1195,7 +1194,7 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                         <>
                           <div className="flex justify-between items-center mb-1">
                             <span className="text-[10px] font-bold uppercase flex items-center gap-1.5 text-white">
-                              <Car className="h-3.5 w-3.5 text-blue-400" /> Estado de la Flota
+                              <FaCarSide className="h-3.5 w-3.5 text-blue-400" /> Estado de la Flota
                             </span>
                             <span className="text-[10px] font-mono-code text-slate-400">
                               <span className="text-emerald-400 font-bold">{onTimeCount + atRiskCount}</span>/{vehicles.length} activos
@@ -1226,7 +1225,7 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                           <div className="space-y-1.5 text-xs">
                             <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl border border-slate-800 bg-slate-950/50">
                               <span className="text-[11px] font-medium flex items-center gap-1.5 text-slate-200">
-                                <Car className="h-3.5 w-3.5 text-blue-400" /> Autos (TA)
+                                <FaCarSide className="h-3.5 w-3.5 text-blue-400" /> Autos (TA)
                               </span>
                               <span className="font-mono-code text-xs">
                                 <span className="font-bold text-emerald-400">{operatingCars.length}</span>
