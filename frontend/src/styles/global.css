@@ -267,3 +267,15 @@
 .popup-grupo-oscuro a.leaflet-popup-close-button {
   color: #94a3b8;
 }
+
+/* Modo de selección en el mapa (crear pedido / dibujar bloqueo): reemplaza la mano de arrastrar
+   (.leaflet-grab) por una cruceta clara de selección sobre todo el lienzo. */
+.leaflet-container.paqrap-seleccion-mapa,
+.leaflet-container.paqrap-seleccion-mapa.leaflet-grab,
+.leaflet-container.paqrap-seleccion-mapa .leaflet-interactive {
+  cursor: crosshair !important;
+}
+
+.leaflet-container.paqrap-seleccion-mapa .paqrap-nodo-borrador {
+  cursor: pointer !important;
+}

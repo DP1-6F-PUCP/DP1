@@ -1,8 +1,12 @@
 import { httpClient } from './httpClient';
 import {
   AveriaRegistroDTO,
+  BloqueoDTO,
+  CrearBloqueoRequest,
+  CrearPedidoRequest,
   MantenimientoDTO,
   EjecucionEscenarioDTO,
+  PedidoDTO,
   ProgramarSolicitudRequest,
   SeleccionarEscenarioRequest,
   ReporteSimulacionDTO,
@@ -40,6 +44,14 @@ export const escenariosApi = {
 
   async programarSolicitud(idEjecucion: string, request: ProgramarSolicitudRequest): Promise<void> {
     await httpClient.post<void>(`/escenarios/${idEjecucion}/solicitudes`, request);
+  },
+
+  async crearPedido(idEjecucion: string, request: CrearPedidoRequest): Promise<PedidoDTO> {
+    return await httpClient.post<PedidoDTO>(`/escenarios/${idEjecucion}/pedidos`, request);
+  },
+
+  async crearBloqueo(idEjecucion: string, request: CrearBloqueoRequest): Promise<BloqueoDTO> {
+    return await httpClient.post<BloqueoDTO>(`/escenarios/${idEjecucion}/bloqueos`, request);
   },
 
   async pausar(idEjecucion: string): Promise<void> {

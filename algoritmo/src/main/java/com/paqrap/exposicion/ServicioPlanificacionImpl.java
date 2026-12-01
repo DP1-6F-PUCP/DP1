@@ -582,22 +582,33 @@ public class ServicioPlanificacionImpl implements ServicioPlanificacion {
         reiniciarFlotaYAlmacenes(fechaInicioSimulada);
         List<SolicitudRegistroDTO> ajustesRegistrados = aplicarAjustesIniciales(ajustesIniciales, fechaInicioSimulada);
 
-        List<Pedido> pedidosFuente = !pedidosRecibidos.isEmpty()
-                ? pedidosRecibidos
-                : repositorioOperacion.obtenerPedidosManuales();
-        List<Pedido> pedidosPendientes = pedidosFuente.stream()
-                .map(p -> new Pedido(p.getIdPedido(), p.getIdCliente(), p.getDestino(),
-                        p.getCantidadSolicitada(), p.getHorasLimite(), p.getFechaIngreso()))
-                .toList();
+        boolean esDiaADia = tipo == TipoEscenario.DIA_A_DIA;
 
-        List<Bloqueo> bloqueosFuente = !bloqueosRecibidos.isEmpty()
-                ? bloqueosRecibidos
-                : repositorioOperacion.obtenerBloqueosManuales();
+        List<Pedido> pedidosPendientes;
+        List<Bloqueo> bloqueosFuente;
+        List<Mantenimiento> mantenimientosFuente;
+        if (esDiaADia) {
+            pedidosPendientes = List.of();
+            bloqueosFuente = List.of();
+            mantenimientosFuente = List.of();
+        } else {
+            List<Pedido> pedidosFuente = !pedidosRecibidos.isEmpty()
+                    ? pedidosRecibidos
+                    : repositorioOperacion.obtenerPedidosManuales();
+            pedidosPendientes = pedidosFuente.stream()
+                    .map(p -> new Pedido(p.getIdPedido(), p.getIdCliente(), p.getDestino(),
+                            p.getCantidadSolicitada(), p.getHorasLimite(), p.getFechaIngreso()))
+                    .toList();
 
-        List<Mantenimiento> mantenimientosFuente = new ArrayList<>(mantenimientosRecibidos);
-        if (mantenimientosFuente.isEmpty()) {
-            for (var pendiente : repositorioOperacion.obtenerMantenimientosManuales()) {
-                resolverMantenimientosBimensuales(pendiente, mantenimientosFuente);
+            bloqueosFuente = !bloqueosRecibidos.isEmpty()
+                    ? bloqueosRecibidos
+                    : repositorioOperacion.obtenerBloqueosManuales();
+
+            mantenimientosFuente = new ArrayList<>(mantenimientosRecibidos);
+            if (mantenimientosFuente.isEmpty()) {
+                for (var pendiente : repositorioOperacion.obtenerMantenimientosManuales()) {
+                    resolverMantenimientosBimensuales(pendiente, mantenimientosFuente);
+                }
             }
         }
 
@@ -612,8 +623,9 @@ public class ServicioPlanificacionImpl implements ServicioPlanificacion {
 
         var planificador = PlanificadorFactory.crear(algoritmoPorDefecto, configAlgoritmo, tiempoMaximoComputoSegundos);
         var gestorLog = new GestorLogSimulacion(carpetaLogs, false);
+        CargadorRecursos cargadorParaEjecucion = esDiaADia ? null : cargadorRecursos;
         OrquestadorOperacion orquestador = new OrquestadorOperacion(planificador, gestorLog, sa, ta, k,
-                tiempoMaximoComputoSegundos, contextoInicial, cargadorRecursos);
+                tiempoMaximoComputoSegundos, contextoInicial, cargadorParaEjecucion);
 
         // Se registra ANTES de iniciar el ciclo: el primer lote corre de inmediato (delay 0).
         estadoPublicado = null;
@@ -1252,6 +1264,76 @@ public class ServicioPlanificacionImpl implements ServicioPlanificacion {
      * min reales y cada lote cubre 50 min simulados (la misma granularidad que tenía CINCO_DIAS
      * antes de este cambio).
      */
+    private static final java.util.Set<Integer> PLAZOS_PERMITIDOS_HORAS = java.util.Set.of(4, 8, 12, 18, 36);
+
+    @Override
+    public synchronized PedidoDTO crearPedidoEnVivo(String idEjecucion, String idCliente, int posX, int posY,
+            int cantidadSolicitada, int horasLimite) {
+        OrquestadorOperacion orquestador = obtenerOrquestadorActivoParaCreacion(idEjecucion);
+        if (idCliente == null || idCliente.isBlank()) {
+            throw new IllegalArgumentException("El identificador del cliente es obligatorio");
+        }
+        if (cantidadSolicitada <= 0) {
+            throw new IllegalArgumentException("La cantidad solicitada debe ser mayor a 0");
+        }
+        if (!PLAZOS_PERMITIDOS_HORAS.contains(horasLimite)) {
+            throw new IllegalArgumentException("El plazo de entrega debe ser 4, 8, 12, 18 o 36 horas");
+        }
+        Nodo destino = new Nodo(posX, posY);
+        if (!ciudad.esNodoValido(destino)) {
+            throw new IllegalArgumentException("Destino fuera de los límites de la ciudad: (" + posX + ", " + posY + ")");
+        }
+        LocalDateTime ahora = orquestador.getContextoProblema().marcaTiempoActual();
+        String idPedido = "PED-MAN-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        Pedido pedido = new Pedido(idPedido, idCliente.trim(), destino, cantidadSolicitada, horasLimite, ahora);
+
+        orquestador.incorporarDatos(List.of(pedido), List.of(), List.of());
+        if (orquestador.getEjecucionActual().getTipoEscenario() == TipoEscenario.DIA_A_DIA) {
+            repositorioOperacion.guardarPedidoDiaADia(pedido);
+        }
+        return EnsambladorRespuestas.aPedidoDTO(pedido);
+    }
+
+    @Override
+    public synchronized BloqueoDTO crearBloqueoEnVivo(String idEjecucion, List<Nodo> nodos,
+            LocalDateTime fechaInicio, LocalDateTime fechaFin) {
+        OrquestadorOperacion orquestador = obtenerOrquestadorActivoParaCreacion(idEjecucion);
+        if (nodos == null || nodos.size() < 2) {
+            throw new IllegalArgumentException("Un bloqueo requiere al menos 2 nodos");
+        }
+        for (Nodo nodo : nodos) {
+            if (!ciudad.esNodoValido(nodo)) {
+                throw new IllegalArgumentException("Nodo de bloqueo fuera de los límites de la ciudad: (" + nodo.x() + ", " + nodo.y() + ")");
+            }
+        }
+        for (int i = 0; i < nodos.size() - 1; i++) {
+            Nodo a = nodos.get(i);
+            Nodo b = nodos.get(i + 1);
+            if (a.equals(b) || (a.x() != b.x() && a.y() != b.y())) {
+                throw new IllegalArgumentException("Los tramos consecutivos de un bloqueo deben ser horizontales o verticales y no nulos");
+            }
+        }
+        LocalDateTime ahora = orquestador.getContextoProblema().marcaTiempoActual();
+        LocalDateTime inicio = fechaInicio != null ? fechaInicio : ahora;
+        if (fechaFin == null || !fechaFin.isAfter(inicio)) {
+            throw new IllegalArgumentException("La fecha de fin del bloqueo debe ser posterior a la fecha de inicio");
+        }
+        Bloqueo bloqueo = new Bloqueo(nodos, inicio, fechaFin);
+        orquestador.incorporarDatos(List.of(), List.of(bloqueo), List.of());
+        if (orquestador.getEjecucionActual().getTipoEscenario() == TipoEscenario.DIA_A_DIA) {
+            repositorioOperacion.guardarBloqueoDiaADia(bloqueo);
+        }
+        return EnsambladorRespuestas.aBloqueoDTO(bloqueo, ahora);
+    }
+
+    private OrquestadorOperacion obtenerOrquestadorActivoParaCreacion(String idEjecucion) {
+        OrquestadorOperacion orquestador = ejecuciones.get(idEjecucion);
+        if (orquestador == null || !esEjecucionActiva(orquestador.getEjecucionActual())) {
+            throw new IllegalStateException("No hay una ejecución activa con id " + idEjecucion);
+        }
+        return orquestador;
+    }
+
     private ParametrosOrquestacion defaultsPara(TipoEscenario tipo) {
         float sa = 5f / 60f;
         float ta = 2f / 60f;

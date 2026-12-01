@@ -134,6 +134,39 @@ public class PostgresRepositorioOperacion implements RepositorioOperacion {
     }
 
     @Override
+    public void guardarPedidoDiaADia(Pedido pedido) {
+        if (pedido == null) return;
+        String sql = "INSERT INTO orders (id, order_code, client_code, dest_x, dest_y, requested_quantity, "
+                + "sla_hours, registered_at, period_year, period_month, source, import_id) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DIA_A_DIA', NULL)";
+        jdbcTemplate.update(sql,
+                UUID.randomUUID(),
+                pedido.getIdPedido(),
+                pedido.getIdCliente(),
+                pedido.getDestino().x(),
+                pedido.getDestino().y(),
+                pedido.getCantidadSolicitada(),
+                pedido.getHorasLimite(),
+                toUtcTimestamp(pedido.getFechaIngreso()),
+                pedido.getFechaIngreso().getYear(),
+                pedido.getFechaIngreso().getMonthValue());
+    }
+
+    @Override
+    public void guardarBloqueoDiaADia(Bloqueo bloqueo) {
+        if (bloqueo == null) return;
+        String sql = "INSERT INTO street_blockages (id, start_at, end_at, nodes_json, period_year, period_month, source, import_id) "
+                + "VALUES (?, ?, ?, CAST(? AS JSONB), ?, ?, 'DIA_A_DIA', NULL)";
+        jdbcTemplate.update(sql,
+                UUID.randomUUID(),
+                toUtcTimestamp(bloqueo.getFechaInicio()),
+                toUtcTimestamp(bloqueo.getFechaFin()),
+                serializarNodos(bloqueo.getSecuenciaNodos()),
+                bloqueo.getFechaInicio().getYear(),
+                bloqueo.getFechaInicio().getMonthValue());
+    }
+
+    @Override
     public List<Pedido> obtenerPedidosManuales() {
         return jdbcTemplate.query(
                 "SELECT order_code, client_code, dest_x, dest_y, requested_quantity, sla_hours, registered_at "

@@ -315,3 +315,17 @@ export interface AjusteInicial {
   entidadObjetivo: string;
   valorNuevo: string;
 }
+
+export interface CrearPedidoRequest {
+  idCliente: string;
+  posX: number;
+  posY: number;
+  cantidadSolicitada: number;
+  horasLimite: number;
+}
+
+export interface CrearBloqueoRequest {
+  nodos: Array<{ x: number; y: number }>;
+  fechaInicio?: string; // Instant ISO, opcional (si se omite usa hora simulada actual)
+  fechaFin: string; // Instant ISO
+}

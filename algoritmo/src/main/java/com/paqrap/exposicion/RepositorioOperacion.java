@@ -79,6 +79,14 @@ public interface RepositorioOperacion {
             String idImportacion) {
     }
 
+    /** Persiste un pedido creado en vivo en modo DIA_A_DIA. */
+    default void guardarPedidoDiaADia(Pedido pedido) {
+    }
+
+    /** Persiste un bloqueo creado en vivo en modo DIA_A_DIA. */
+    default void guardarBloqueoDiaADia(Bloqueo bloqueo) {
+    }
+
     /** Registra la carga y sus filas en una sola transacción (todo o nada). */
     default void guardarImportacionManual(ImportacionArchivo importacion, List<Pedido> pedidos, List<Bloqueo> bloqueos,
             List<CargaArchivo.MantenimientoPendiente> mantenimientos) {

@@ -68,8 +68,9 @@ export const SeleccionarEscenarioGate: React.FC<{
   }, [tipo]);
 
   // Solo hay datos oficiales del curso (ventas/bloqueos) de 2026-01 a 2028-12: fuera de ese rango
-  // la simulación arrancaría sin pedidos.
-  const fechaFueraDeRango = Boolean(fecha) && (fecha < FECHA_MIN_DATOS || fecha > FECHA_MAX_DATOS);
+  // la simulación arrancaría sin pedidos en los modos con archivos. DIA_A_DIA arranca en limpio.
+  const tiempoReal = tipo === 'DIA_A_DIA';
+  const fechaFueraDeRango = !tiempoReal && Boolean(fecha) && (fecha < FECHA_MIN_DATOS || fecha > FECHA_MAX_DATOS);
 
   const hasActive = Boolean(ejecucion && ESTADOS_ACTIVOS.has(ejecucion.estado));
 
@@ -77,7 +78,6 @@ export const SeleccionarEscenarioGate: React.FC<{
     return <>{children}</>;
   }
 
-  const tiempoReal = tipo === 'DIA_A_DIA';
   const puedeIniciar = !isIniciando && !fechaFueraDeRango && Boolean(fecha);
   // "Miércoles, 18 de noviembre de 2026": mayúscula solo al inicio (capitalize de CSS la ponía en cada palabra).
   const fechaLargaCruda = fecha

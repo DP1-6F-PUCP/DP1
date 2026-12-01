@@ -17,6 +17,7 @@ import { vehicleIdsCarryingOrder } from '../../utils/orderRoutes';
 import { fixedDashOffset, routeLineKey } from '../../utils/routeLine';
 import { simulationEngine } from '../../engine/simulationEngine';
 import { useAveriasProgramadasStore } from '../../store/averiasProgramadasStore';
+import { ajustarNodoOrtogonal, useMapStore } from '../../store/mapStore';
 
 /** Acciones del mapa que usan los controles propios (ControlesMapa). */
 export interface ApiMapa {
@@ -255,6 +256,10 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
   const parkedLayerGroupRef = useRef<L.LayerGroup>(L.layerGroup());
   const parkedMarkersRef = useRef<Map<string, L.Marker>>(new Map());
   const vehiclesLayerGroupRef = useRef<L.LayerGroup>(L.layerGroup());
+  const draftBlockLayerGroupRef = useRef<L.LayerGroup>(L.layerGroup());
+  const previewSelectionLayerGroupRef = useRef<L.LayerGroup>(L.layerGroup());
+  const modoSeleccionMapa = useMapStore((s) => s.modoSeleccionMapa);
+  const nodosBloqueoBorrador = useMapStore((s) => s.nodosBloqueoBorrador);
 
   // Marcadores de vehiculo persistentes entre renders (en vez de destruir y recrear cada vez que
   // llegan datos nuevos) -- necesario para poder animar su posicion en vez de que "salten". La
@@ -329,12 +334,79 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
     map.createPane('warehouseMarkers').style.zIndex = '625';
     mapInstanceRef.current = map;
 
-    // Clicking anywhere on map clears selection
-    map.on('click', () => {
+    // Clicking anywhere on map clears selection (or picks coordinates when creating order/block)
+    map.on('click', (e: L.LeafletMouseEvent) => {
+      const store = useMapStore.getState();
+      if (store.modoSeleccionMapa !== null) {
+        const x = Math.max(0, Math.min(cityWidth, Math.round(e.latlng.lng)));
+        const y = Math.max(0, Math.min(cityHeight, Math.round(e.latlng.lat)));
+        if (store.modoSeleccionMapa === 'pedido') {
+          store.registrarPuntoMapa(x, y);
+        } else {
+          store.agregarNodoBloqueoBorrador(x, y);
+        }
+        return;
+      }
       onSelectVehicle?.(null);
       onSelectWarehouse?.(null);
       onSelectBlock?.(null);
       onSelectOrder?.(null);
+    });
+
+    map.on('mousemove', (e: L.LeafletMouseEvent) => {
+      const store = useMapStore.getState();
+      const preview = previewSelectionLayerGroupRef.current;
+      preview.clearLayers();
+      if (store.modoSeleccionMapa === null) return;
+
+      const rawX = Math.max(0, Math.min(cityWidth, Math.round(e.latlng.lng)));
+      const rawY = Math.max(0, Math.min(cityHeight, Math.round(e.latlng.lat)));
+
+      if (store.modoSeleccionMapa === 'pedido') {
+        const dot = L.circleMarker([rawY, rawX], {
+          radius: 6,
+          color: '#06b6d4',
+          weight: 2,
+          fillColor: '#22d3ee',
+          fillOpacity: 0.45,
+          interactive: false,
+        });
+        dot.bindTooltip(`(${rawX}, ${rawY})`, { permanent: true, direction: 'top', offset: [0, -8] });
+        dot.addTo(preview);
+        return;
+      }
+
+      const ultimo = store.nodosBloqueoBorrador[store.nodosBloqueoBorrador.length - 1];
+      const ajustado = ajustarNodoOrtogonal(ultimo, rawX, rawY);
+      if (ultimo && (ultimo.x !== ajustado.x || ultimo.y !== ajustado.y)) {
+        L.polyline(
+          [
+            [ultimo.y, ultimo.x],
+            [ajustado.y, ajustado.x],
+          ],
+          {
+            color: '#fbbf24',
+            weight: 4,
+            dashArray: '5 5',
+            opacity: 0.75,
+            interactive: false,
+          },
+        ).addTo(preview);
+      }
+      const dot = L.circleMarker([ajustado.y, ajustado.x], {
+        radius: 6,
+        color: '#f59e0b',
+        weight: 2,
+        fillColor: '#fbbf24',
+        fillOpacity: 0.45,
+        interactive: false,
+      });
+      dot.bindTooltip(`(${ajustado.x}, ${ajustado.y})`, { permanent: true, direction: 'top', offset: [0, -8] });
+      dot.addTo(preview);
+    });
+
+    map.on('mouseout', () => {
+      previewSelectionLayerGroupRef.current.clearLayers();
     });
 
     // Add layer groups to map in correct visual stacking order
@@ -345,6 +417,8 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
     parkedLayerGroupRef.current.addTo(map);
     warehousesLayerGroupRef.current.addTo(map);
     vehiclesLayerGroupRef.current.addTo(map);
+    draftBlockLayerGroupRef.current.addTo(map);
+    previewSelectionLayerGroupRef.current.addTo(map);
 
     // Ajuste a la grilla completa, sin animacion (ver opciones del mapa). Un pequeño margen evita
     // que los marcadores del borde (x=70, y=50) queden cortados a la mitad.
@@ -424,7 +498,8 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
     // Resize observer to always adapt fixed map to container changes
     const markerCache = vehicleMarkersRef.current;
     const layerGroups = [gridLayerGroupRef.current, blockedLayerGroupRef.current, routesLayerGroupRef.current,
-      ordersLayerGroupRef.current, warehousesLayerGroupRef.current, vehiclesLayerGroupRef.current, parkedLayerGroupRef.current];
+      ordersLayerGroupRef.current, warehousesLayerGroupRef.current, vehiclesLayerGroupRef.current, parkedLayerGroupRef.current,
+      draftBlockLayerGroupRef.current, previewSelectionLayerGroupRef.current];
     const resizeObserver = new ResizeObserver(ajustar);
     resizeObserver.observe(mapContainerRef.current);
 
@@ -438,6 +513,56 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
       mapInstanceRef.current = null;
     };
   }, [cityWidth, cityHeight]);
+
+  useEffect(() => {
+    const el = mapContainerRef.current;
+    if (!el) return;
+    el.classList.toggle('paqrap-seleccion-mapa', modoSeleccionMapa !== null);
+    if (modoSeleccionMapa === null) {
+      previewSelectionLayerGroupRef.current.clearLayers();
+    }
+  }, [modoSeleccionMapa]);
+
+  useEffect(() => {
+    const group = draftBlockLayerGroupRef.current;
+    group.clearLayers();
+    if (modoSeleccionMapa !== 'bloqueo' || nodosBloqueoBorrador.length === 0) return;
+
+    if (nodosBloqueoBorrador.length >= 2) {
+      L.polyline(
+        nodosBloqueoBorrador.map((n) => [n.y, n.x] as [number, number]),
+        {
+          color: '#f59e0b',
+          weight: 5,
+          opacity: 0.95,
+          interactive: false,
+        }
+      ).addTo(group);
+    }
+
+    nodosBloqueoBorrador.forEach((n, idx) => {
+      const esUltimo = idx === nodosBloqueoBorrador.length - 1;
+      const marker = L.circleMarker([n.y, n.x], {
+        radius: esUltimo ? 7 : 6,
+        color: '#ffffff',
+        weight: 2,
+        fillColor: esUltimo ? '#d97706' : '#f59e0b',
+        fillOpacity: 1,
+        className: 'paqrap-nodo-borrador',
+      });
+      marker.bindTooltip(
+        idx === 0
+          ? `Inicio: (${n.x}, ${n.y}) · clic para reiniciar`
+          : `Esquina ${idx + 1}: (${n.x}, ${n.y}) · clic para deshacer desde aquí`,
+        { direction: 'top' }
+      );
+      marker.on('click', (e: L.LeafletMouseEvent) => {
+        L.DomEvent.stopPropagation(e);
+        useMapStore.getState().quitarNodoBloqueoBorrador(idx);
+      });
+      marker.addTo(group);
+    });
+  }, [modoSeleccionMapa, nodosBloqueoBorrador]);
 
   // 2. Render Literal 70x50 Manhattan Grid (Matches SVG Canvas)
   useEffect(() => {

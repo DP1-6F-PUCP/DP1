@@ -1,5 +1,6 @@
 package com.paqrap.exposicion;
 
+import com.paqrap.dominio.Nodo;
 import com.paqrap.simulador.EjecucionEscenario;
 import com.paqrap.simulador.SolicitudOperacion;
 import com.paqrap.simulador.TipoEscenario;
@@ -249,4 +250,12 @@ public interface ServicioPlanificacion {
     default List<ResumenEjecucionDTO> listarEjecuciones(int pagina, int tamano) {
         return List.of();
     }
+
+    /** Incorpora un pedido individual en vivo sobre una ejecución activa (ingresa en el instante actual). */
+    PedidoDTO crearPedidoEnVivo(String idEjecucion, String idCliente, int posX, int posY,
+            int cantidadSolicitada, int horasLimite);
+
+    /** Incorpora un bloqueo vial individual en vivo sobre una ejecución activa. */
+    BloqueoDTO crearBloqueoEnVivo(String idEjecucion, List<Nodo> nodos,
+            LocalDateTime fechaInicio, LocalDateTime fechaFin);
 }
