@@ -1,6 +1,6 @@
 import React from 'react';
-import { Car, CircleParking, Coffee, Navigation, PackageCheck, Warehouse, Wrench } from 'lucide-react';
-import { FaBicycle, FaMotorcycle } from 'react-icons/fa';
+import { CircleParking, Coffee, Navigation, PackageCheck, Warehouse, Wrench } from 'lucide-react';
+import { FaBicycle, FaCarSide, FaMotorcycle } from 'react-icons/fa';
 import type { BreakdownType, Vehicle } from '../../../types';
 import { ESTADO_FLOTA, HEX_AVERIA, estadoFlota, type EstadoFlota } from '../flotaUtils';
 import { nivelCargaPct, SEMAFORO_CARGA } from '../../../utils/filtrosMapa';
@@ -27,18 +27,50 @@ export const ICONO_ESTADO: Record<EstadoFlota, React.ElementType> = {
 };
 
 export const TIPOS_VEHICULO: Array<{ tipo: Vehicle['type']; label: string; Icono: React.ElementType }> = [
-  { tipo: 'car', label: 'Auto', Icono: Car },
+  { tipo: 'car', label: 'Auto', Icono: FaCarSide },
   { tipo: 'motorcycle', label: 'Moto', Icono: FaMotorcycle },
   { tipo: 'bicycle', label: 'Bici', Icono: FaBicycle },
 ];
-export const ICONO_TIPO: Record<Vehicle['type'], React.ElementType> = { car: Car, motorcycle: FaMotorcycle, bicycle: FaBicycle };
+export const ICONO_TIPO: Record<Vehicle['type'], React.ElementType> = { car: FaCarSide, motorcycle: FaMotorcycle, bicycle: FaBicycle };
 export const NOMBRE_TIPO: Record<Vehicle['type'], string> = { car: 'Auto', motorcycle: 'Moto', bicycle: 'Bici' };
 
-/** Distintivo de avería del mapa y la leyenda (círculo blanco con "A1"/"A2"/"A3"). */
-export const DistintivoAveria: React.FC<{ tipo: BreakdownType; className?: string }> = ({ tipo, className = 'h-4 w-4 text-[7px]' }) => (
-  <span className={`flex shrink-0 items-center justify-center rounded-full border-[1.5px] bg-white font-extrabold ${className}`}
-    style={{ borderColor: HEX_AVERIA[tipo], color: HEX_AVERIA[tipo] }} aria-hidden>A{tipo}</span>
-);
+/** Distintivo de avería del mapa y la leyenda (triángulo de exclamación con "!1"/"!2"/"!3"). */
+export const DistintivoAveria: React.FC<{ tipo: BreakdownType; size?: number; className?: string }> = ({
+  tipo,
+  size = 16,
+  className = '',
+}) => {
+  const color = HEX_AVERIA[tipo];
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 18 18"
+      className={`shrink-0 ${className}`}
+      aria-hidden="true"
+    >
+      <path
+        d="M7.7 2.3a1.5 1.5 0 0 1 2.6 0l6.2 11.2A1.5 1.5 0 0 1 15.2 15.7H2.8a1.5 1.5 0 0 1-1.3-2.2L7.7 2.3Z"
+        fill="#ffffff"
+        stroke={color}
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      <text
+        x="9"
+        y="12.1"
+        textAnchor="middle"
+        dominantBaseline="middle"
+        fontFamily="system-ui, -apple-system, sans-serif"
+        fontSize="6.8"
+        fontWeight="900"
+        fill={color}
+      >
+        !{tipo}
+      </text>
+    </svg>
+  );
+};
 
 /** Chip del estado de un vehículo, con el color y el ícono de la leyenda. */
 export const ChipEstado: React.FC<{ vehiculo: Vehicle }> = ({ vehiculo }) => {

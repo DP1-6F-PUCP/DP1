@@ -43,10 +43,10 @@ export const esEstadoFlota = (valor: string | null): valor is EstadoFlota =>
 /** Tipos de avería: mismos colores y textos cortos que el menú de clic derecho del mapa. */
 export const OPCIONES_AVERIA: Array<{ tipo: BreakdownType; hex: string; titulo: string; detalle: string }> = [
   { tipo: 1, hex: '#8B5CF6', titulo: 'Tipo 1 · menor', detalle: '2 h, se repara en el lugar' },
-  { tipo: 2, hex: '#EC4899', titulo: 'Tipo 2 · intermedia', detalle: 'Hasta fin del siguiente turno' },
-  { tipo: 3, hex: '#14B8A6', titulo: 'Tipo 3 · mayor', detalle: '≥ 2 días, va al almacén central' },
+  { tipo: 2, hex: '#F97316', titulo: 'Tipo 2 · intermedia', detalle: 'Hasta fin del siguiente turno' },
+  { tipo: 3, hex: '#EF4444', titulo: 'Tipo 3 · mayor', detalle: '≥ 2 días, va al almacén central' },
 ];
-export const HEX_AVERIA: Record<BreakdownType, string> = { 1: '#8B5CF6', 2: '#EC4899', 3: '#14B8A6' };
+export const HEX_AVERIA: Record<BreakdownType, string> = { 1: '#8B5CF6', 2: '#F97316', 3: '#EF4444' };
 
 /** Rangos del filtro por distancia al destino (rúbrica E11), semiabiertos [min, max[ en km. */
 export const RANGOS_DISTANCIA = [

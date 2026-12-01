@@ -1,6 +1,6 @@
 import React from 'react';
-import { Car, Check, Clock, Info, Lock, Moon, Route, Sun, Timer, Warehouse, Zap } from 'lucide-react';
-import { FaBicycle, FaMotorcycle } from 'react-icons/fa';
+import { Check, Clock, Info, Lock, Moon, Route, Sun, Timer, Warehouse, Zap } from 'lucide-react';
+import { FaBicycle, FaCarSide, FaMotorcycle } from 'react-icons/fa';
 import { EditorSemaforos } from './EditorSemaforos';
 import {
   CAMPOS_OPERACION,
@@ -21,7 +21,7 @@ const IconoTipo: React.FC<{ id: string }> = ({ id }) => {
   const lower = id.toLowerCase();
   if (lower.includes('moto')) return <FaMotorcycle className="h-4 w-4 text-purple-500 dark:text-purple-400" aria-hidden />;
   if (lower.includes('bici')) return <FaBicycle className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden />;
-  return <Car className="h-4 w-4 text-blue-600 dark:text-blue-400" aria-hidden />;
+  return <FaCarSide className="h-4 w-4 text-blue-600 dark:text-blue-400" aria-hidden />;
 };
 
 // Antes de iniciar todo se aplica al inicio: las insignias «En caliente» / «Solo al inicio» solo

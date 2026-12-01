@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { Coffee, MapPin } from 'lucide-react';
 import { AlmacenSolido, EstrellaCentral } from './AlmacenSolido';
-import { FaBicycle, FaMotorcycle } from 'react-icons/fa';
+import { FaBicycle, FaCarSide, FaMotorcycle } from 'react-icons/fa';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Warehouse, Vehicle, BlockedStreet, Order, Route } from '../../types';
 import { GRID_WIDTH_KM, GRID_HEIGHT_KM, normalizeManhattanPath } from '../../utils/manhattan';
@@ -83,8 +83,8 @@ const ETIQUETA_ESTADO: Record<string, string> = {
 // ni estados operativos del resto de marcadores.
 const BREAKDOWN_COLORS: Record<number, string> = {
   1: '#8B5CF6',
-  2: '#EC4899',
-  3: '#14B8A6',
+  2: '#F97316',
+  3: '#EF4444',
 };
 
 const BREAKDOWN_LABELS: Record<number, string> = {
@@ -139,51 +139,22 @@ const actualizarEscalaIconos = (map: L.Map) => {
   // de su punto (anclaje); con 36 px ≤ 0.85 cuadra queda dentro de la cuadra vecina, sin tocar nodos.
   contenedor.style.setProperty('--escala-grupo', String(Math.min(1, (0.85 * pxCuadra) / 36)));
 };
-/**
- * Auto visto desde arriba con el frente hacia arriba (parabrisas grande arriba, luneta abajo).
- * Rotado con el rumbo apunta siempre hacia donde avanza; un auto "de frente" (CarFront) quedaba de
- * cabeza al bajar por la pantalla.
- */
-/** Luminancia aproximada (0-1) de un color #rrggbb: decide si los vidrios del auto van oscuros o claros. */
-const esColorClaro = (hex: string) => {
-  const n = parseInt(hex.replace('#', ''), 16);
-  return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.6;
-};
-
-const autoVistaSuperior = (color: string) => {
-  // Vidrios en contraste con la carrocería: claros sobre un auto oscuro (modo claro, avería) y
-  // oscuros sobre uno claro (modo oscuro). Antes siempre eran celeste claro y, con la carrocería
-  // clara del modo oscuro, el auto se veía como un rectángulo liso.
-  const vidrio = esColorClaro(color) ? '#334155' : '#e0f2fe';
-  return `
-  <svg xmlns="http://www.w3.org/2000/svg" width="${TAMANO_GLIFO}" height="${TAMANO_GLIFO}" viewBox="0 0 24 24" aria-hidden="true">
-    <rect x="4.3" y="5.2" width="2.2" height="4.2" rx="1" fill="#1f2937"/>
-    <rect x="17.5" y="5.2" width="2.2" height="4.2" rx="1" fill="#1f2937"/>
-    <rect x="4.3" y="14.8" width="2.2" height="4.2" rx="1" fill="#1f2937"/>
-    <rect x="17.5" y="14.8" width="2.2" height="4.2" rx="1" fill="#1f2937"/>
-    <path d="M8.2 2.2h7.6a2.6 2.6 0 0 1 2.6 2.6v14.4a2.6 2.6 0 0 1-2.6 2.6H8.2a2.6 2.6 0 0 1-2.6-2.6V4.8a2.6 2.6 0 0 1 2.6-2.6z"
-      fill="${color}"/>
-    <path d="M7.9 8.4Q12 6.7 16.1 8.4L15.3 10.9Q12 10 8.7 10.9Z" fill="${vidrio}"/>
-    <path d="M8.9 17.3Q12 18.1 15.1 17.3L15.5 18.9Q12 19.7 8.5 18.9Z" fill="${vidrio}" opacity="0.85"/>
-  </svg>`;
-};
-
 /** Unidades del marcador por cuadra cuando el tope (LADO_MAX_CUADRAS) manda sobre la escala. */
 const UNIDADES_POR_CUADRA = EXTENSION_VEHICULO / LADO_MAX_CUADRAS;
 /**
- * Largo de moto y bici en cuadras (elegido por el equipo); el auto conserva su tamaño natural. Son
- * dibujos de trazo fino y de perfil: al mismo tamaño que el auto (una mancha llena) se ven más
- * chicos. La bici queda menor que la moto, que ayuda a distinguirlas.
+ * Largo de auto, moto y bici en cuadras: los tres son dibujos de perfil mirando hacia la derecha,
+ * escalados en orden proporcional para distinguirlos fácilmente sin exceder LADO_MAX_CUADRAS.
  */
+const CUADRAS_AUTO = 1.4;
 const CUADRAS_MOTO = 1.3;
 const CUADRAS_BICI = 1.1;
 const ESCALA_TIPO: Record<Vehicle['type'], number> = {
-  car: 1,
+  car: (CUADRAS_AUTO * UNIDADES_POR_CUADRA) / TAMANO_GLIFO,
   motorcycle: (CUADRAS_MOTO * UNIDADES_POR_CUADRA) / TAMANO_GLIFO,
   bicycle: (CUADRAS_BICI * UNIDADES_POR_CUADRA) / TAMANO_GLIFO,
 };
-/** Lado mayor del dibujo a escala 1 (unidades del marcador): el auto no llena su recuadro de 22. */
-const LADO_GLIFO: Record<Vehicle['type'], number> = { car: 18, motorcycle: TAMANO_GLIFO, bicycle: TAMANO_GLIFO };
+/** Lado mayor del dibujo a escala 1 (unidades del marcador). */
+const LADO_GLIFO: Record<Vehicle['type'], number> = { car: TAMANO_GLIFO, motorcycle: TAMANO_GLIFO, bicycle: TAMANO_GLIFO };
 /**
  * Cuánto crece el latido de "entregando" (ver parpadeo-entrega en global.css). EXTENSION_VEHICULO
  * equivale a LADO_MAX_CUADRAS, así que ni en el pico del latido el ícono pasa de ese tope.
@@ -206,7 +177,7 @@ const getVehicleIconMarkup = (vehicle: Vehicle, color: string) => {
   if (vehicle.type === 'motorcycle') {
     return renderToStaticMarkup(<FaMotorcycle {...iconProps} />);
   }
-  return autoVistaSuperior(color);
+  return renderToStaticMarkup(<FaCarSide {...iconProps} />);
 };
 
 export interface LeafletManhattanMapProps {
@@ -951,7 +922,7 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
       // El color del círculo comunica la carga disponible; la selección se mantiene con el aro
       // exterior y los estados operativos con sus acentos para no ocultar esta información.
       const breakdownType = v.status === 'broken' ? v.breakdownType : undefined;
-      const breakdownBadge = breakdownType ? `A${breakdownType}` : '!';
+      const breakdownBadge = breakdownType ? `!${breakdownType}` : '!';
       const breakdownColor = breakdownType ? BREAKDOWN_COLORS[breakdownType] : '#6B21A8';
       const bubbleFill = v.status === 'broken'
         ? breakdownColor
@@ -979,9 +950,9 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
             <title>${v.code}: ${v.currentLoad}/${v.capacity} paquetes</title>
 
             <!-- El propio vehículo es el marcador. El bucle de frames rota este grupo con el
-                 rumbo: el auto se ve desde arriba (avanza "hacia arriba"); moto y bici se ven de
-                 perfil (avanzan "hacia la derecha") y se reflejan al ir hacia el oeste. -->
-            <g class="vehicle-glyph" data-adelante="${v.type === 'car' ? 'arriba' : 'derecha'}">
+                 rumbo: auto, moto y bici se ven de perfil (avanzan "hacia la derecha") y se
+                 reflejan al ir hacia el oeste. -->
+            <g class="vehicle-glyph" data-adelante="derecha">
               <g transform="scale(${ESCALA_TIPO[v.type] ?? 1}) translate(${-TAMANO_GLIFO / 2} ${-TAMANO_GLIFO / 2})">
                 <!-- Grupo propio para el pulso de "entregando": la rotación usa el atributo transform
                      de .vehicle-glyph y un transform CSS ahí la pisaría. -->
@@ -989,13 +960,16 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
               </g>
             </g>
 
-            <!-- Distintivo de avería (A1/A2/A3 con el color de su tipo), esquina superior derecha -->
+            <!-- Distintivo de avería (triángulo de exclamación con !1/!2/!3 y el color de su tipo), esquina superior derecha -->
             ${
               isBroken
-                ? `<circle cx="8.2" cy="-8.2" r="5.8" fill="#ffffff" stroke="${breakdownColor}" stroke-width="1.5" />
-                   <text x="8.2" y="-7.7" text-anchor="middle" dominant-baseline="middle"
-                     font-family="system-ui, -apple-system, sans-serif" font-size="5.6" font-weight="800"
-                     fill="${breakdownColor}">${breakdownBadge}</text>`
+                ? `<g transform="translate(1.5 -15)">
+                     <path d="M6.5 1.6a1.2 1.2 0 0 1 2.1 0l5.1 9.3a1.2 1.2 0 0 1-1.05 1.8H2.45a1.2 1.2 0 0 1-1.05-1.8L6.5 1.6Z"
+                       fill="#ffffff" stroke="${breakdownColor}" stroke-width="1.35" stroke-linejoin="round" />
+                     <text x="7.55" y="9.8" text-anchor="middle" dominant-baseline="middle"
+                       font-family="system-ui, -apple-system, sans-serif" font-size="5.6" font-weight="900"
+                       fill="${breakdownColor}">${breakdownBadge}</text>
+                   </g>`
                 : ''
             }
             <!-- Refrigerio: taza de café sobre un círculo ámbar, en la esquina superior izquierda -->
