@@ -27,6 +27,8 @@ services:
     ports:
       - "8081:8080"
     environment:
+      TZ: America/Lima
+      JAVA_TOOL_OPTIONS: -Duser.timezone=America/Lima
       DB_HOST: db
       DB_PORT: 5432
       DB_NAME: ${DB_NAME:-sysmile_db}
