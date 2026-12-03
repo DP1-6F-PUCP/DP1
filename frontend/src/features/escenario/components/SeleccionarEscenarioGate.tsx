@@ -12,7 +12,7 @@ import { Play, Loader2, Radio, Calendar, AlertCircle, SlidersHorizontal } from '
 
 const ESTADOS_ACTIVOS = new Set(['INICIADA', 'EN_CURSO', 'PAUSADA']);
 const FECHA_MIN_DATOS = '2026-01-01';
-const FECHA_MAX_DATOS = '2028-12-31';
+const FECHA_MAX_DATOS = '2030-12-31';
 
 const MODOS_OPERACION: Array<{
   tipo: TipoEscenarioBackend;

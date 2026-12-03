@@ -66,15 +66,15 @@ public class PaqRapConfig {
     }
 
     public TipoVehiculo tipoAuto() {
-        return new TipoVehiculo("AUTO", "Auto", 24, 40.0, 8.0, 10, 48);
+        return new TipoVehiculo("AUTO", "Auto", 24, 40.0, 8.0, 28, 48);
     }
 
     public TipoVehiculo tipoMoto() {
-        return new TipoVehiculo("MOTO", "Moto", 8, 25.0, 6.0, 15, 24);
+        return new TipoVehiculo("MOTO", "Moto", 8, 25.0, 6.0, 52, 24);
     }
 
     public TipoVehiculo tipoBici() {
-        return new TipoVehiculo("BICI", "Bicicleta", 4, 12.0, 3.0, 12, 8);
+        return new TipoVehiculo("BICI", "Bicicleta", 4, 12.0, 3.0, 64, 8);
     }
 
     public List<TipoVehiculo> tiposVehiculo(TipoVehiculo tipoAuto, TipoVehiculo tipoMoto, TipoVehiculo tipoBici) {
@@ -100,18 +100,18 @@ public class PaqRapConfig {
         return catalogo != null ? catalogo.cargarAlmacenes() : almacenes();
     }
 
-    /** Flota inicial: 10 autos + 15 motos + 12 bicicletas, todas desde el almacén central. */
+    /** Flota inicial: 28 autos + 52 motos + 64 bicicletas, todas desde el almacén central. */
     public List<UnidadTransporte> flota(TipoVehiculo tipoAuto, TipoVehiculo tipoMoto, TipoVehiculo tipoBici) {
         Nodo central = new Nodo(27, 14);
         LocalDateTime inicioTurno = LocalDateTime.now().withHour(7).withMinute(0).withSecond(0).withNano(0);
         List<UnidadTransporte> flota = new ArrayList<>();
-        for (int i = 1; i <= 10; i++) {
+        for (int i = 1; i <= 28; i++) {
             flota.add(new UnidadTransporte(String.format("TA%02d", i), tipoAuto, central, inicioTurno));
         }
-        for (int i = 1; i <= 15; i++) {
+        for (int i = 1; i <= 52; i++) {
             flota.add(new UnidadTransporte(String.format("TM%02d", i), tipoMoto, central, inicioTurno));
         }
-        for (int i = 1; i <= 12; i++) {
+        for (int i = 1; i <= 64; i++) {
             flota.add(new UnidadTransporte(String.format("TB%02d", i), tipoBici, central, inicioTurno));
         }
         return flota;
