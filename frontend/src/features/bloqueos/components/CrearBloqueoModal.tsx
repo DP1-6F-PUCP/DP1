@@ -6,7 +6,7 @@ import { escenariosApi } from '../../../services/escenariosApi';
 import { configuracionApi } from '../../../services/configuracionApi';
 import { useScenarioStore } from '../../../store/scenarioStore';
 import { useMapStore } from '../../../store/mapStore';
-import { formatDateForInput } from '../../../utils/simulation';
+import { simulationEngine } from '../../../engine/simulationEngine';
 
 interface Props {
   abierto: boolean;
@@ -18,8 +18,15 @@ interface NodoForm {
   y: string;
 }
 
-const horaHHMM = (d: Date) =>
-  `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+const fechaSimuladaDeMs = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const horaSimuladaDeMs = (ms: number) => new Date(ms).toISOString().slice(11, 16);
+
+const ahoraSimuladoMs = () => {
+  const simMs = simulationEngine.getSnapshotNow().nowSimMs;
+  if (simMs != null && Number.isFinite(simMs)) return simMs;
+  // Fallback si aún no llegó el primer snapshot: hora local expresada en el formato naive-UTC del backend
+  return Date.now() - new Date().getTimezoneOffset() * 60_000;
+};
 
 export const CrearBloqueoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
   const ejecucion = useScenarioStore((s) => s.ejecucion);
@@ -45,10 +52,10 @@ export const CrearBloqueoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
 
   const [nodos, setNodos] = useState<NodoForm[]>([]);
   const [programarInicio, setProgramarInicio] = useState(false);
-  const [fechaInicio, setFechaInicio] = useState(() => formatDateForInput(new Date()));
-  const [horaInicio, setHoraInicio] = useState(() => horaHHMM(new Date()));
-  const [fechaFin, setFechaFin] = useState(() => formatDateForInput(new Date(Date.now() + 2 * 3_600_000)));
-  const [horaFin, setHoraFin] = useState(() => horaHHMM(new Date(Date.now() + 2 * 3_600_000)));
+  const [fechaInicio, setFechaInicio] = useState(() => fechaSimuladaDeMs(ahoraSimuladoMs()));
+  const [horaInicio, setHoraInicio] = useState(() => horaSimuladaDeMs(ahoraSimuladoMs()));
+  const [fechaFin, setFechaFin] = useState(() => fechaSimuladaDeMs(ahoraSimuladoMs() + 2 * 3_600_000));
+  const [horaFin, setHoraFin] = useState(() => horaSimuladaDeMs(ahoraSimuladoMs() + 2 * 3_600_000));
   const [errorLocal, setErrorLocal] = useState<string | null>(null);
 
   const eligiendoEnMapa = abierto && modoSeleccionMapa === 'bloqueo';
@@ -61,12 +68,12 @@ export const CrearBloqueoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
       setErrorLocal(null);
       return;
     }
-    const ahora = new Date();
-    const fin = new Date(ahora.getTime() + 2 * 3_600_000);
-    setFechaInicio(formatDateForInput(ahora));
-    setHoraInicio(horaHHMM(ahora));
-    setFechaFin(formatDateForInput(fin));
-    setHoraFin(horaHHMM(fin));
+    const baseMs = ahoraSimuladoMs();
+    const finMs = baseMs + 2 * 3_600_000;
+    setFechaInicio(fechaSimuladaDeMs(baseMs));
+    setHoraInicio(horaSimuladaDeMs(baseMs));
+    setFechaFin(fechaSimuladaDeMs(finMs));
+    setHoraFin(horaSimuladaDeMs(finMs));
   }, [abierto, limpiarBloqueoBorrador]);
 
   const mutation = useMutation({
