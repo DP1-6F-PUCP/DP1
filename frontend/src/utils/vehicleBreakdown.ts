@@ -28,6 +28,14 @@ export interface BreakdownLevelConfig {
   panelClass: string;
 }
 
+/**
+ * Colores de las averías, la única fuente para mapa, leyenda, menú, Flota y reportes. Azul,
+ * violeta y fucsia: ningún otro estado los usa (la capacidad es verde/amarillo/rojo, refrigerio
+ * ámbar, mantenimiento naranja, viajando celeste, va al almacén gris, pedidos verde/ámbar/rosa).
+ * Antes eran violeta/naranja/rojo y el naranja y el rojo se confundían con mantenimiento y "lleno".
+ */
+export const HEX_AVERIA_TIPO: Record<BreakdownType, string> = { 1: '#2563EB', 2: '#8B5CF6', 3: '#D946EF' };
+
 export const BREAKDOWN_LEVEL_CONFIGS: Record<BreakdownType, BreakdownLevelConfig> = {
   1: {
     type: 1,
@@ -39,10 +47,10 @@ export const BREAKDOWN_LEVEL_CONFIGS: Record<BreakdownType, BreakdownLevelConfig
     siteStayText: 'Permanece en el lugar de la avería por 2 horas',
     transferText: 'Se soluciona en el sitio (sin traslado al Almacén Central)',
     exampleText: 'Ej. Llanta desinflada que se soluciona pronto',
-    hex: '#8B5CF6',
-    badgeClass: 'border-violet-500/60 bg-violet-950/80 text-violet-200',
-    activeFilterClass: 'bg-violet-600 text-white border-violet-400 shadow-sm font-semibold',
-    panelClass: 'border-violet-500/40 bg-violet-950/35 text-violet-100',
+    hex: HEX_AVERIA_TIPO[1],
+    badgeClass: 'border-blue-500/60 bg-blue-950/80 text-blue-200',
+    activeFilterClass: 'bg-blue-600 text-white border-blue-400 shadow-sm font-semibold',
+    panelClass: 'border-blue-500/40 bg-blue-950/35 text-blue-100',
   },
   2: {
     type: 2,
@@ -54,10 +62,10 @@ export const BREAKDOWN_LEVEL_CONFIGS: Record<BreakdownType, BreakdownLevelConfig
     siteStayText: 'Permanece en el lugar por 4 horas como máximo',
     transferText: 'Tras 4h en sitio, traslado instantáneo al Almacén Central con paquetes no trasvasados',
     exampleText: 'Ej. El sistema de transmisión (faja/cadena) se rompe',
-    hex: '#F97316',
-    badgeClass: 'border-orange-500/60 bg-orange-950/80 text-orange-200',
-    activeFilterClass: 'bg-orange-600 text-white border-orange-400 shadow-sm font-semibold',
-    panelClass: 'border-orange-500/40 bg-orange-950/35 text-orange-100',
+    hex: HEX_AVERIA_TIPO[2],
+    badgeClass: 'border-violet-500/60 bg-violet-950/80 text-violet-200',
+    activeFilterClass: 'bg-violet-600 text-white border-violet-400 shadow-sm font-semibold',
+    panelClass: 'border-violet-500/40 bg-violet-950/35 text-violet-100',
   },
   3: {
     type: 3,
@@ -69,10 +77,10 @@ export const BREAKDOWN_LEVEL_CONFIGS: Record<BreakdownType, BreakdownLevelConfig
     siteStayText: 'Permanece en el lugar de la avería por 4 horas',
     transferText: 'Tras 4h en sitio, traslado instantáneo al Almacén Central con paquetes no trasvasados',
     exampleText: 'Ej. Mantenimiento mayor prolongado',
-    hex: '#EF4444',
-    badgeClass: 'border-red-500/60 bg-red-950/80 text-red-200',
-    activeFilterClass: 'bg-red-600 text-white border-red-400 shadow-sm font-semibold',
-    panelClass: 'border-red-500/40 bg-red-950/35 text-red-100',
+    hex: HEX_AVERIA_TIPO[3],
+    badgeClass: 'border-fuchsia-500/60 bg-fuchsia-950/80 text-fuchsia-200',
+    activeFilterClass: 'bg-fuchsia-600 text-white border-fuchsia-400 shadow-sm font-semibold',
+    panelClass: 'border-fuchsia-500/40 bg-fuchsia-950/35 text-fuchsia-100',
   },
 };
 

@@ -256,6 +256,23 @@ public class ServicioPlanificacionImpl implements ServicioPlanificacion {
         oyentes.add(oyente);
     }
 
+    private final List<java.util.function.Consumer<AvisoOperacionDTO>> oyentesAvisos = new CopyOnWriteArrayList<>();
+
+    @Override
+    public void suscribirAvisos(java.util.function.Consumer<AvisoOperacionDTO> oyente) {
+        oyentesAvisos.add(oyente);
+    }
+
+    private void avisar(AvisoOperacionDTO aviso) {
+        for (var oyente : oyentesAvisos) {
+            try {
+                oyente.accept(aviso);
+            } catch (RuntimeException ex) {
+                log.warn("Un oyente de avisos falló: {}", ex.getMessage());
+            }
+        }
+    }
+
     /** Calendario y averías de la última ejecución publicada (se copian al cerrar cada lote). */
     private volatile List<MantenimientoDTO> mantenimientosPublicados = List.of();
     private volatile List<AveriaRegistroDTO> averiasPublicadas = List.of();
@@ -338,7 +355,8 @@ public class ServicioPlanificacionImpl implements ServicioPlanificacion {
         estadoPublicado = EnsambladorRespuestas.ensamblarEstado(contexto, orquestador.getUltimasRutas(),
                 orquestador.getUltimosEventos(), orquestador.getAnclaUltimoLote(), orquestador.getReporte())
                 .conEjecucion(orquestador.getEjecucionActual().getIdEjecucion())
-                .conPublicacion(++secuenciaPublicacion, cambiados);
+                .conPublicacion(++secuenciaPublicacion, cambiados)
+                .conReloj(orquestador.getReloj());
         synchronized (ultimosLotes) {
             ultimosLotes.addLast(estadoPublicado);
             while (ultimosLotes.size() > LOTES_CONSERVADOS) {
@@ -640,6 +658,8 @@ public class ServicioPlanificacionImpl implements ServicioPlanificacion {
         }
         orquestador.setLotesPrecalculados(lotesPrecalculados);
         orquestador.setAlCerrarLote(() -> publicarEstado(orquestador));
+        orquestador.setAlCambiarReloj(reloj -> avisar(new AvisoOperacionDTO("RELOJ",
+                orquestador.getEjecucionActual().getIdEjecucion(), reloj, null, null)));
         cambiosConfiguracionPersistidos = 0;
         solicitudesEjecucion.clear();
         idsSolicitudesEncoladas.clear();
@@ -1034,6 +1054,12 @@ public class ServicioPlanificacionImpl implements ServicioPlanificacion {
         idsSolicitudesEncoladas.put(solicitud, registro.id());
         registrarSolicitudSegura(ejecucion.getIdEjecucion(), registro);
         orquestador.encolarSolicitud(solicitud);
+        // Avería en la hora que muestra el mapa: todos los navegadores detienen la unidad ya, sin
+        // esperar al próximo lote (el backend la aplica en ese mismo instante, ver aplicarAveria).
+        if (tipoSolicitud == TipoSolicitud.AVERIA
+                && !tiempoSimulado.isAfter(orquestador.getContextoProblema().marcaTiempoActual())) {
+            avisar(new AvisoOperacionDTO("AVERIA", ejecucion.getIdEjecucion(), null, entidadObjetivo, tiempoSimulado));
+        }
         // La configuración maestra se persiste cuando el orquestador APLICA el cambio (ver publicarEstado).
     }
 
@@ -1258,11 +1284,9 @@ public class ServicioPlanificacionImpl implements ServicioPlanificacion {
      * como presupuesto, pero si se vuelve a ALNS, ta*60 es su presupuesto real por lote.
      *
      * <p>k: DIA_A_DIA=1 (tiempo real). CINCO_DIAS=150 -> 5 días en 48 min reales (rango pedido por
-     * el curso: 30-60 min). COLAPSO_LOGISTICO=600 (antes 10): sin demanda sintética, el colapso
-     * solo puede venir de la carga real del curso, que crece de 2026 a 2028 -- con k=10 un solo
-     * mes simulado tomaba 3 días reales, imposible de presenciar. Con k=600, 1 día simulado ≈ 2.4
-     * min reales y cada lote cubre 50 min simulados (la misma granularidad que tenía CINCO_DIAS
-     * antes de este cambio).
+     * el curso: 30-60 min). COLAPSO_LOGISTICO=150, igual que CINCO_DIAS (antes 600): 1 día simulado
+     * ≈ 9,6 min reales y cada lote cubre 12,5 min simulados, así una avería o un pedido nuevo se
+     * aplican con el mismo desfase corto en ambos escenarios.
      */
     private static final java.util.Set<Integer> PLAZOS_PERMITIDOS_HORAS = java.util.Set.of(4, 8, 12, 18, 36);
 
@@ -1340,8 +1364,8 @@ public class ServicioPlanificacionImpl implements ServicioPlanificacion {
         float tiempoMaximoComputoSegundos = ta * 60f;
         float k = switch (tipo) {
             case DIA_A_DIA -> 1f;
-            case CINCO_DIAS -> 150f;
-            case COLAPSO_LOGISTICO -> 600f;
+            // Colapso usa el mismo k que 5 días: lotes de 12,5 min simulados, mismo desfase pantalla-backend.
+            case CINCO_DIAS, COLAPSO_LOGISTICO -> 150f;
         };
         return new ParametrosOrquestacion(sa, ta, k, tiempoMaximoComputoSegundos);
     }

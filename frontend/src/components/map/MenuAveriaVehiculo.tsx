@@ -5,12 +5,13 @@ import { BreakdownType, Vehicle } from '../../types';
 import { useVehicles } from '../../features/vehiculos/hooks/useVehicles';
 import { useAveriable } from '../../features/flota/useAveriable';
 import { confirmar } from '../Confirmacion';
+import { HEX_AVERIA_TIPO } from '../../utils/vehicleBreakdown';
 
-/* Mismos colores que el distintivo de avería del mapa (BREAKDOWN_COLORS) y la leyenda. */
+/* Mismos colores que el distintivo de avería del mapa y la leyenda (HEX_AVERIA_TIPO). */
 const OPCIONES: Array<{ tipo: BreakdownType; color: string; titulo: string; detalle: string }> = [
-  { tipo: 1, color: '#8B5CF6', titulo: 'Tipo 1 · menor', detalle: '2 h, se repara en el lugar' },
-  { tipo: 2, color: '#F97316', titulo: 'Tipo 2 · intermedia', detalle: 'Hasta fin del siguiente turno' },
-  { tipo: 3, color: '#EF4444', titulo: 'Tipo 3 · mayor', detalle: '≥ 2 días, va al almacén central' },
+  { tipo: 1, color: HEX_AVERIA_TIPO[1], titulo: 'Tipo 1 · menor', detalle: '2 h, se repara en el lugar' },
+  { tipo: 2, color: HEX_AVERIA_TIPO[2], titulo: 'Tipo 2 · intermedia', detalle: 'Hasta fin del siguiente turno' },
+  { tipo: 3, color: HEX_AVERIA_TIPO[3], titulo: 'Tipo 3 · mayor', detalle: '≥ 2 días, va al almacén central' },
 ];
 
 const ANCHO = 232;

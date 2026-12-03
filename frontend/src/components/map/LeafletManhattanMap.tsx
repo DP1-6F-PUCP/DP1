@@ -11,6 +11,7 @@ import {
   getBreakdownLevelConfig,
   VEHICLE_TYPE_META,
 } from '../../utils/vehicleStatus';
+import { HEX_AVERIA_TIPO } from '../../utils/vehicleBreakdown';
 import { getWarehouseStockStatus } from '../../utils/warehouseStock';
 import { colorCarga } from '../../utils/filtrosMapa';
 import { vehicleIdsCarryingOrder } from '../../utils/orderRoutes';
@@ -82,11 +83,7 @@ const ETIQUETA_ESTADO: Record<string, string> = {
 
 // Colores exclusivos para averías: no reutilizan los colores de carga, semáforo, almacenes
 // ni estados operativos del resto de marcadores.
-const BREAKDOWN_COLORS: Record<number, string> = {
-  1: '#8B5CF6',
-  2: '#F97316',
-  3: '#EF4444',
-};
+const BREAKDOWN_COLORS: Record<number, string> = HEX_AVERIA_TIPO;
 
 const BREAKDOWN_LABELS: Record<number, string> = {
   1: 'Avería Tipo 1 (Menor)',
@@ -1048,7 +1045,7 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
       // exterior y los estados operativos con sus acentos para no ocultar esta información.
       const breakdownType = v.status === 'broken' ? v.breakdownType : undefined;
       const breakdownBadge = breakdownType ? `!${breakdownType}` : '!';
-      const breakdownColor = breakdownType ? BREAKDOWN_COLORS[breakdownType] : '#6B21A8';
+      const breakdownColor = BREAKDOWN_COLORS[breakdownType ?? 1];
       const bubbleFill = v.status === 'broken'
         ? breakdownColor
         : isReturning
@@ -1216,7 +1213,7 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
           undefined
         );
         const groupBorderColor = brokenMembers.length > 0
-          ? (topBreakdownType ? BREAKDOWN_COLORS[topBreakdownType] : '#EF4444')
+          ? BREAKDOWN_COLORS[topBreakdownType ?? 3]
           : '#ffffff';
         const label = brokenMembers.length > 0
           ? `${members.length} vehículos detenidos (${brokenMembers.length} con avería)`

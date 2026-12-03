@@ -2,15 +2,18 @@ package com.paqrap.backend.dto;
 
 import com.paqrap.exposicion.EstadoOperacionDTO;
 import com.paqrap.exposicion.EventoDTO;
+import com.paqrap.exposicion.ServicioPlanificacion.AvisoOperacionDTO;
 
 import java.util.List;
 
 /**
- * Mensaje empujado por {@code /ws/simulation} cada vez que se recalcula un lote de planificación.
- * A diferencia del {@code TICK_UPDATE} cada 500ms del documento original del frontend, este mensaje
- * lleva el plan completo (rutas, paradas, eventos) una sola vez por lote -- el frontend interpola
- * la posición de cada vehículo localmente entre lotes en vez de pedirle al servidor una posición
- * recalculada en cada tick (ver nota metodológica del reporte de experimentación).
+ * Mensaje empujado por {@code /ws/simulation}. {@code LOTE_ACTUALIZADO}: un lote de planificación
+ * completo (rutas, paradas, eventos) -- el frontend interpola la posición de cada vehículo entre
+ * lotes. {@code RELOJ} / {@code AVERIA}: avisos inmediatos entre lotes ({@code aviso}).
+ *
+ * @param servidorMs hora del servidor al enviar (epoch ms): el navegador calcula con ella la
+ *         diferencia de su reloj y así todos muestran la misma hora del mapa
  */
-public record TickUpdateDTO(String event, EstadoOperacionDTO estado, List<EventoDTO> alertas) {
+public record TickUpdateDTO(String event, EstadoOperacionDTO estado, List<EventoDTO> alertas, long servidorMs,
+        AvisoOperacionDTO aviso) {
 }

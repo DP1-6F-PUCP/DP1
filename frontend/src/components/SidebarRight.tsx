@@ -22,6 +22,7 @@ import {
   PackageCheck,
 } from 'lucide-react';
 import { pedidosEnServicio } from '../utils/estadoPedidos';
+import { BotonVer, ListaFlota, ListaPedidos } from './ListasPanel';
 import { useEstadoVisual } from '../engine/useEstadoVisual';
 import { useEscenario } from '../features/escenario/hooks/useEscenario';
 import { useMapStore } from '../store/mapStore';
@@ -342,11 +343,6 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
     ? 'bg-amber-500'
     : 'bg-emerald-500';
 
-  // La lista completa (búsqueda, filtros, orden) vive en la página Flota (/flota); aquí queda la
-  // ficha del vehículo seleccionado en el mapa.
-  const vehiculoFicha = selectedVehicleId ? vehicles.filter((v) => v.id === selectedVehicleId) : [];
-
-  const pedidoSeleccionado = selectedOrderId ? orders.find((order) => order.id === selectedOrderId) : undefined;
   const totalOrders = orders.length + ordersOmitted;
 
 
@@ -454,30 +450,23 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
               {/* PESTAÑA: ENVÍOS */}
               {activeTab === 'shipments' ? (
                 <div className="space-y-3 fade-in">
-                  {/* La lista completa vive en la página Pedidos (/pedidos); aquí queda la ficha del
-                      pedido seleccionado en el mapa. */}
+                  {/* Lista rápida (búsqueda y filtros); el pedido elegido, aquí o en el mapa, se
+                      despliega con su ficha. La tabla completa vive en la página Pedidos. */}
                   <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="text-sm font-bold text-white">Pedido seleccionado</h3>
-                      <p className="text-[11px] text-slate-400">{totalOrders} pedidos en total</p>
-                    </div>
+                    <h3 className="text-sm font-bold text-white">Pedidos</h3>
                     <button
                       type="button"
                       onClick={() => navigate(rutaPedidos())}
+                      title="Abrir la tabla completa de pedidos"
                       className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/50 px-2 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/10"
                     >
-                      Ver todos los pedidos <ArrowRight className="h-3 w-3" aria-hidden />
+                      Tabla <ArrowRight className="h-3 w-3" aria-hidden />
                     </button>
                   </div>
-                  {!pedidoSeleccionado ? (
-                    <div className="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-slate-400">
-                      <Package className="mx-auto mb-2 h-7 w-7 text-slate-600" />
-                      <p className="font-medium text-slate-300">Ningún pedido seleccionado</p>
-                      <p className="mt-1 text-[11px]">Haz click en un destino del mapa o elige uno en Pedidos.</p>
-                    </div>
-                  ) : (
                     <div className="space-y-2.5">
-                      {[pedidoSeleccionado].map((order) => {
+                      <ListaPedidos orders={orders} total={totalOrders} selectedId={selectedOrderId}
+                        onSelect={(id) => setSelectedOrderId(id)} marcaVisibleMs={marcaVisibleMs} enServicio={enServicio}
+                        renderSeleccionado={(seleccionado) => [seleccionado].map((order) => {
                         const status = shipmentStatus[order.status];
                         const warehouse = warehouses.find((item) => item.id === order.warehouseOriginId) ?? warehouses.find((item) => item.id === 'central') ?? warehouses[0];
                         const entregado = order.status === 'delivered';
@@ -507,6 +496,7 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                                 <p className="mt-0.5 text-[10px] text-slate-400">Cliente: {order.clientId || 'No informado'}</p>
                               </div>
                               <div className="flex shrink-0 items-center gap-1">
+                                <BotonVer x={order.destination.x} y={order.destination.y} nombre={order.code} />
                                 <span className={`rounded-lg border px-2 py-1 text-[10px] font-semibold ${status.className}`}>{status.label}</span>
                                 <button
                                   type="button"
@@ -574,38 +564,30 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                             </div>
                           </article>
                         );
-                      })}
+                      })} />
                     </div>
-                  )}
                 </div>
               ) : activeTab === 'fleet' ? (
                 <div className="space-y-3 fade-in">
 
-                  {/* La lista completa vive en la página Flota (/flota); aquí queda la ficha del
-                      vehículo seleccionado en el mapa (con su detalle y "Crear avería"). */}
+                  {/* Lista rápida (búsqueda y filtros); el vehículo elegido, aquí o en el mapa, se
+                      despliega con su ficha ("Crear avería" incluido). La tabla completa vive en Flota. */}
                   <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="text-sm font-bold text-white">Vehículo seleccionado</h3>
-                      <p className="text-[11px] text-slate-400">{vehicles.length} vehículos en la flota</p>
-                    </div>
+                    <h3 className="text-sm font-bold text-white">Flota</h3>
                     <button
                       type="button"
                       onClick={() => navigate('/flota')}
+                      title="Abrir la tabla completa de la flota"
                       className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/50 px-2 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/10"
                     >
-                      Ver toda la flota <ArrowRight className="h-3 w-3" aria-hidden />
+                      Tabla <ArrowRight className="h-3 w-3" aria-hidden />
                     </button>
                   </div>
 
                   <div className="space-y-2.5">
-                    {vehiculoFicha.length === 0 ? (
-                      <div className="rounded-2xl border border-dashed border-slate-800 p-8 text-center text-slate-400">
-                        <FaCarSide className="mx-auto mb-2 h-7 w-7 text-slate-600" />
-                        <p className="font-medium text-slate-300">Ningún vehículo seleccionado</p>
-                        <p className="mt-1 text-[11px]">Haz click en un vehículo del mapa o elige uno en Flota.</p>
-                      </div>
-                    ) : (
-                      vehiculoFicha.map((v) => {
+                    <ListaFlota vehicles={vehicles} selectedId={selectedVehicleId}
+                      onSelect={(id) => setSelectedVehicleId(id)}
+                      renderSeleccionado={(seleccionado) => [seleccionado].map((v) => {
                         const isSelected = selectedVehicleId === v.id;
                         const isBroken = v.status === 'broken';
                         const breakdownCfg = isBroken ? getBreakdownLevelConfig(v.breakdownType) : null;
@@ -698,7 +680,8 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                                 </div>
                               </div>
 
-                              <div className="shrink-0">
+                              <div className="flex shrink-0 items-center gap-1">
+                                <BotonVer x={v.position.x} y={v.position.y} nombre={v.code} />
                                 {isReturning ? (
                                   <span className="border border-slate-500/60 bg-slate-700/70 text-slate-200 text-[11px] px-2 py-0.5 rounded-lg flex items-center gap-1 font-medium">
                                     <Navigation className="h-3 w-3 text-slate-300" /> Regresando
@@ -994,8 +977,7 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                             )}
                           </div>
                         );
-                      })
-                    )}
+                      })} />
                   </div>
                 </div>
               ) : (

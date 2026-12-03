@@ -274,6 +274,15 @@ public class UnidadTransporte {
         this.salidaAlmacen = instante;
     }
 
+    /** Olvida las salidas de almacén posteriores a {@code instante} (avería aplicada en el pasado). */
+    public synchronized void revertirSalidasAlmacenPosterioresA(LocalDateTime instante) {
+        if (salidaAlmacen != null && salidaAlmacen.isAfter(instante)) {
+            salidaAlmacen = salidaAlmacenAnterior != null && !salidaAlmacenAnterior.isAfter(instante)
+                    ? salidaAlmacenAnterior : null;
+            salidaAlmacenAnterior = null;
+        }
+    }
+
     public synchronized LocalDateTime getSalidaAlmacen() {
         return salidaAlmacen;
     }

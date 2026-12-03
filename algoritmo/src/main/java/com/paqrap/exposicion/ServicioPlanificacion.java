@@ -107,6 +107,17 @@ public interface ServicioPlanificacion {
     void suscribirPublicaciones(java.util.function.Consumer<EstadoOperacionDTO> oyente);
 
     /**
+     * Avisos inmediatos entre lotes, para todos los navegadores: {@code RELOJ} (pausa o reanudación:
+     * nueva ancla de la hora del mapa) y {@code AVERIA} (una unidad se detiene en {@code instante}).
+     */
+    record AvisoOperacionDTO(String tipo, String idEjecucion, com.paqrap.simulador.RelojVisual reloj,
+            String idUnidad, java.time.LocalDateTime instante) {
+    }
+
+    default void suscribirAvisos(java.util.function.Consumer<AvisoOperacionDTO> oyente) {
+    }
+
+    /**
      * Historial paginado de pedidos de la ejecución activa, filtrable por estado, por texto (id de
      * pedido o de cliente) y por rango de fecha de ingreso. Pensado para buscar pedidos ya
      * entregados sin que el visualizador tenga que recibir la lista completa en cada lote.

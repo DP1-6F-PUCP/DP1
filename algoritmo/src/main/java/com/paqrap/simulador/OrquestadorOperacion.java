@@ -112,6 +112,65 @@ public class OrquestadorOperacion {
         this.lotesPrecalculados = Math.max(1, lotesPrecalculados);
     }
 
+    /** Hora común del mapa (ver {@link RelojVisual}); detenido hasta publicar los lotes iniciales. */
+    private volatile RelojVisual reloj;
+    /** Lotes que faltan publicar antes de echar a andar el reloj (el colchón inicial). */
+    private int lotesHastaArrancarReloj;
+    private volatile Consumer<RelojVisual> alCambiarReloj;
+
+    public RelojVisual getReloj() {
+        return reloj;
+    }
+
+    public void setAlCambiarReloj(Consumer<RelojVisual> alCambiarReloj) {
+        this.alCambiarReloj = alCambiarReloj;
+    }
+
+    private void anclarReloj(long ahoraMs, LocalDateTime anclaSimulada, boolean corriendo) {
+        long version = reloj == null ? 1 : reloj.version() + 1;
+        reloj = new RelojVisual(ahoraMs, anclaSimulada, k, corriendo, version);
+    }
+
+    private void avisarCambioReloj() {
+        Consumer<RelojVisual> oyente = alCambiarReloj;
+        if (oyente != null && reloj != null) {
+            try {
+                oyente.accept(reloj);
+            } catch (RuntimeException ex) {
+                log.warn("No se pudo avisar el cambio de reloj: {}", ex.getMessage());
+            }
+        }
+    }
+
+    /**
+     * Al cerrar cada lote: arranca el reloj con el último lote del colchón inicial y, si el cálculo
+     * se atrasó (el mapa ya alcanzó el inicio de este lote y quedó esperando), lo vuelve a anclar en
+     * ese punto para que todos sigan desde donde se detuvieron, sin saltar hacia adelante.
+     */
+    private void actualizarRelojAlCerrarLote(LocalDateTime inicioLote) {
+        long ahoraMs = System.currentTimeMillis();
+        if (!reloj.corriendo()) {
+            if (!pausado && --lotesHastaArrancarReloj <= 0) {
+                anclarReloj(ahoraMs, reloj.anclaSimulada(), true);
+            }
+            return;
+        }
+        if (reloj.instanteEn(ahoraMs).isAfter(inicioLote)) {
+            anclarReloj(ahoraMs, inicioLote, true);
+        }
+    }
+
+    /** Hora que muestra el mapa ahora mismo (común a todos los navegadores). */
+    public LocalDateTime instanteVisible() {
+        RelojVisual r = reloj;
+        if (r == null) {
+            return contextoProblema.marcaTiempoActual();
+        }
+        LocalDateTime visible = r.instanteEn(System.currentTimeMillis());
+        LocalDateTime marca = contextoProblema.marcaTiempoActual();
+        return visible.isAfter(marca) ? marca : visible;
+    }
+
     /**
      * Carga bajo demanda los datos oficiales del curso (pedidos, bloqueos, mantenimiento) a medida
      * que el reloj simulado los necesita, para que la operación no dependa de que alguien suba
@@ -312,6 +371,10 @@ public class OrquestadorOperacion {
         this.detenido = false;
         this.bloqueosNotificados.clear();
         this.bloqueosEnUltimaPlanificacion = Set.of();
+        this.reloj = null;
+        anclarReloj(System.currentTimeMillis(), contextoProblema.marcaTiempoActual(), false);
+        this.lotesHastaArrancarReloj = lotesPrecalculados;
+        this.historialTramos.clear();
         notificarCierreDeLote();
 
         this.programador = Executors.newSingleThreadScheduledExecutor();
@@ -363,6 +426,11 @@ public class OrquestadorOperacion {
         }
         pausado = true;
         ejecucionActual.setEstado(EstadoEjecucion.PAUSADA);
+        // El mapa se detiene en la hora que muestra ahora (la misma para todos).
+        if (reloj != null && reloj.corriendo()) {
+            anclarReloj(System.currentTimeMillis(), instanteVisible(), false);
+            avisarCambioReloj();
+        }
     }
 
     /**
@@ -376,6 +444,17 @@ public class OrquestadorOperacion {
         }
         pausado = false;
         ejecucionActual.setEstado(EstadoEjecucion.EN_CURSO);
+        if (reloj != null && !reloj.corriendo() && lotesHastaArrancarReloj <= 0) {
+            anclarReloj(System.currentTimeMillis(), reloj.anclaSimulada(), true);
+            avisarCambioReloj();
+            // El ciclo siguió "disparando" en pausa: el próximo lote puede caer hasta sa después. Si el
+            // colchón quedó corto, se calcula uno ya para que el mapa no se quede esperando.
+            double colchonHoras = Duration.between(reloj.anclaSimulada(), contextoProblema.marcaTiempoActual())
+                    .toSeconds() / 3600.0;
+            if (colchonHoras < (sa / 60.0) * k && programador != null) {
+                programador.execute(this::ejecutarLoteProtegido);
+            }
+        }
     }
 
     public boolean estaPausado() {
@@ -699,6 +778,8 @@ public class OrquestadorOperacion {
         ultimosEventos = new ArrayList<>(
                 motorSimulacion.simularRutas(todasLasRutas, noAsignados, contextoDelLote, 0.0, horasAvance));
         ultimasRutas = todasLasRutas;
+        registrarTramosDelLote(todasLasRutas, anclaUltimoLote,
+                anclaUltimoLote.plusSeconds(Math.round(horasAvance * 3600.0)));
         long tDespuesSimular = System.currentTimeMillis();
 
         // Costo de lo RECORRIDO en el lote. Antes se sumaba el costo estimado completo de cada ruta
@@ -735,6 +816,7 @@ public class OrquestadorOperacion {
         contextoProblema = new ContextoProblema(nuevoInstante, pedidosVigentes, todosLosBloqueos,
                 todosLosMantenimientos, contextoProblema.almacenes(), contextoProblema.vehiculos(),
                 contextoProblema.ciudad(), contextoProblema.configuracionOperacion());
+        actualizarRelojAlCerrarLote(instanteAnterior);
 
         boolean hayIncumplimiento = pedidosVigentes.stream().anyMatch(p -> p.getEstado() == EstadoPedido.INCUMPLIDA);
         if (hayIncumplimiento) {
@@ -1460,6 +1542,181 @@ public class OrquestadorOperacion {
         }
     }
 
+    /**
+     * Lo que hizo cada unidad en los últimos lotes: su recorrido y la ruta que siguió. Sirve para
+     * aplicar una avería en la hora que mostraba el mapa al hacer clic, que va detrás del backend
+     * (ver {@link #retrocederUnidadA}). Se guardan pocos lotes: el colchón del mapa más margen.
+     */
+    private record TramoLote(LocalDateTime inicio, LocalDateTime fin, List<UnidadTransporte.PuntoTrayectoria> puntos,
+            Ruta ruta) {
+    }
+
+    private static final int TRAMOS_CONSERVADOS = 4;
+    private final java.util.Map<String, java.util.ArrayDeque<TramoLote>> historialTramos = new java.util.HashMap<>();
+
+    private void registrarTramosDelLote(List<Ruta> rutas, LocalDateTime inicio, LocalDateTime fin) {
+        java.util.Map<UnidadTransporte, Ruta> rutaPorUnidad = new java.util.HashMap<>();
+        rutas.forEach(r -> rutaPorUnidad.put(r.getUnidadTransporte(), r));
+        for (UnidadTransporte unidad : contextoProblema.vehiculos()) {
+            java.util.ArrayDeque<TramoLote> tramos = historialTramos.computeIfAbsent(unidad.getIdUnidad(),
+                    id -> new java.util.ArrayDeque<>());
+            tramos.addLast(new TramoLote(inicio, fin, unidad.getTrayectoriaLote(), rutaPorUnidad.get(unidad)));
+            while (tramos.size() > TRAMOS_CONSERVADOS) {
+                tramos.removeFirst();
+            }
+        }
+    }
+
+    /**
+     * Devuelve la unidad al estado que tenía en {@code instante} (anterior a la hora del backend):
+     * su posición y carga de ese momento, y deshace lo que hizo después: entregas, kilómetros y
+     * costo, salida de almacén y la ruta que le dieron. Así la avería ocurre donde el operador la
+     * vio en el mapa. Sus pedidos vuelven a quedar libres para el próximo lote.
+     *
+     * @return false si no se puede (no hay historial de ese momento, o en ese tramo hizo un
+     *         trasvase, que involucra a otra unidad): la avería se aplica entonces en la hora actual
+     */
+    private boolean retrocederUnidadA(UnidadTransporte unidad, LocalDateTime instante) {
+        java.util.ArrayDeque<TramoLote> tramos = historialTramos.get(unidad.getIdUnidad());
+        if (tramos == null || tramos.isEmpty() || tramos.getFirst().inicio().isAfter(instante)
+                || (unidad.getEstado() != EstadoUnidad.EN_RUTA && unidad.getEstado() != EstadoUnidad.DISPONIBLE)) {
+            return false;
+        }
+        UnidadTransporte.PuntoTrayectoria base = null;
+        List<UnidadTransporte.PuntoTrayectoria> posteriores = new ArrayList<>();
+        Ruta rutaEnInstante = null;
+        List<Ruta> rutas = new ArrayList<>();
+        for (TramoLote tramo : tramos) {
+            if (tramo.ruta() != null && !rutas.contains(tramo.ruta()) && tramo.fin().isAfter(instante)) {
+                rutas.add(tramo.ruta());
+            }
+            if (!tramo.inicio().isAfter(instante) && tramo.fin().isAfter(instante)) {
+                rutaEnInstante = tramo.ruta();
+            }
+            for (UnidadTransporte.PuntoTrayectoria p : tramo.puntos()) {
+                if (p.instante().isAfter(instante)) {
+                    posteriores.add(p);
+                } else {
+                    base = p;
+                }
+            }
+        }
+        if (base == null || base.actividad() == com.paqrap.dominio.ActividadVehiculo.TRASVASANDO
+                || posteriores.stream().anyMatch(p -> p.actividad() == com.paqrap.dominio.ActividadVehiculo.TRASVASANDO)
+                || rutas.stream().anyMatch(r -> r.getInicioTrasvase() != null && r.getInicioTrasvase().isAfter(instante))) {
+            return false;
+        }
+
+        // Entregas posteriores: la unidad nunca llegó a hacerlas.
+        int revertidas = 0;
+        List<Pedido> reabiertos = new ArrayList<>();
+        for (Ruta ruta : rutas) {
+            for (ParadaPlanificada parada : ruta.getSecuenciaParadas()) {
+                if (parada.getEstado() == EstadoParada.CUMPLIDA && parada.getFechaEntregada() != null
+                        && parada.getFechaEntregada().isAfter(instante)) {
+                    parada.setEstado(EstadoParada.PLANIFICADA);
+                    parada.setFechaEntregada(null);
+                    parada.getPedido().getEntregasParciales().remove(parada);
+                    reabiertos.add(parada.getPedido());
+                    revertidas++;
+                }
+                if (parada.getHoraInicioServicio() != null && parada.getHoraInicioServicio().isAfter(instante)) {
+                    parada.setHoraInicioServicio(null);
+                }
+            }
+        }
+        reporte.incrementarEntregados(-revertidas);
+        reabiertos.forEach(p -> p.actualizarEstado(contextoProblema.marcaTiempoActual()));
+
+        // Cuadras recorridas después: se descuentan del costo.
+        int cuadras = 0;
+        Nodo previo = base.nodo();
+        for (UnidadTransporte.PuntoTrayectoria p : posteriores) {
+            if (!p.nodo().equals(previo)) {
+                cuadras++;
+                previo = p.nodo();
+            }
+        }
+        reporte.sumarCosto(-cuadras * contextoProblema.ciudad().distanciaEntreNodos()
+                * unidad.getTipoVehiculo().getCostoPorKm());
+
+        // Rutas cargadas en un almacén después: esos paquetes nunca salieron de él.
+        for (Ruta ruta : rutas) {
+            if (ruta.getAlmacenCarga() != null && !ruta.tieneCargaPendiente() && ruta.getFechaDespacho() != null
+                    && ruta.getFechaDespacho().isAfter(instante)) {
+                int cargado = ruta.getSecuenciaParadas().stream()
+                        .filter(p -> p.getEstado() != EstadoParada.CUMPLIDA)
+                        .mapToInt(ParadaPlanificada::getCantidadAEntregar).sum();
+                ruta.getAlmacenCarga().reponerStock(cargado, contextoProblema.marcaTiempoActual());
+            }
+        }
+
+        // Lo que llevaba a bordo en ese instante queda varado para un trasvase, salvo lo que ya
+        // atiende otra unidad (lo tomó en un lote posterior) o ya está entregado.
+        Set<Pedido> atendidosPorOtras = new HashSet<>();
+        for (UnidadTransporte otra : contextoProblema.vehiculos()) {
+            Ruta enCurso = otra == unidad ? null : otra.rutaEnEjecucion();
+            if (enCurso != null) {
+                enCurso.getSecuenciaParadas().stream()
+                        .filter(p -> p.getEstado() != EstadoParada.CUMPLIDA && p.getEstado() != EstadoParada.REASIGNADA)
+                        .forEach(p -> atendidosPorOtras.add(p.getPedido()));
+            }
+        }
+        boolean cargadaEnInstante = rutaEnInstante != null && base.cargaABordo() > 0
+                && (rutaEnInstante.getFechaDespacho() == null || !rutaEnInstante.getFechaDespacho().isAfter(instante));
+        List<ParadaPlanificada> aBordo = !cargadaEnInstante ? List.of() : rutaEnInstante.getSecuenciaParadas().stream()
+                .filter(p -> p.getEstado() != EstadoParada.CUMPLIDA)
+                .filter(p -> p.getPedido().getEstado() != EstadoPedido.ENTREGADA)
+                .filter(p -> !atendidosPorOtras.contains(p.getPedido()))
+                .toList();
+
+        // Sus rutas se abandonan: los pedidos que no entregó vuelven al planificador.
+        int liberadas = 0;
+        for (Ruta ruta : rutas) {
+            if (ruta.getEstado() == EstadoRuta.EN_EJECUCION) {
+                devolverCargaSiTrasvasePendiente(ruta);
+                ruta.setEstado(EstadoRuta.REEMPLAZADA);
+            }
+            for (ParadaPlanificada parada : ruta.getSecuenciaParadas()) {
+                if (parada.getEstado() != EstadoParada.CUMPLIDA && parada.getEstado() != EstadoParada.REASIGNADA) {
+                    parada.setEstado(EstadoParada.REASIGNADA);
+                    liberadas++;
+                }
+            }
+        }
+        unidad.vaciarCargaVarada();
+        if (aBordo.isEmpty()) {
+            unidad.setCargaABordo(base.cargaABordo());
+        } else {
+            unidad.setCargaABordo(0);
+            aBordo.forEach(p -> unidad.agregarCargaVarada(p.getPedido(), p.getCantidadAEntregar()));
+        }
+
+        // Pedidos reabiertos: vuelven al conjunto que ve el planificador.
+        if (!reabiertos.isEmpty()) {
+            List<Pedido> pedidos = new ArrayList<>(contextoProblema.pedidos());
+            for (Pedido pedido : reabiertos) {
+                if (!pedidos.contains(pedido)) {
+                    pedidos.add(pedido);
+                }
+            }
+            contextoProblema = new ContextoProblema(contextoProblema.marcaTiempoActual(), pedidos,
+                    contextoProblema.bloqueos(), contextoProblema.mantenimientos(), contextoProblema.almacenes(),
+                    contextoProblema.vehiculos(), contextoProblema.ciudad(), contextoProblema.configuracionOperacion());
+        }
+
+        unidad.setPosicion(base.nodo());
+        unidad.setDisponibleDesde(null);
+        unidad.setEnRetorno(false, null, null);
+        unidad.revertirSalidasAlmacenPosterioresA(instante);
+        tramos.clear();
+        log.info("Avería de {} aplicada a las {} en {}: {} entregas deshechas, {} cuadras descontadas, {} paradas liberadas",
+                unidad.getIdUnidad(), instante, base.nodo(), revertidas, cuadras, liberadas);
+        eventosIncidenciaLote.add(motorSimulacion.registrarReplanificacion(0.0, contextoProblema,
+                unidad.getIdUnidad(), liberadas, "avería a las " + instante.toLocalTime()));
+        return true;
+    }
+
     private void aplicarAveria(SolicitudOperacion solicitud) {
         contextoProblema.vehiculos().stream()
                 .filter(u -> u.getIdUnidad().equalsIgnoreCase(solicitud.entidadObjetivo()))
@@ -1467,9 +1724,13 @@ public class OrquestadorOperacion {
                 .ifPresent(unidad -> {
                     TipoAveria tipo = TipoAveria.valueOf(solicitud.valorNuevo());
                     LocalDateTime marcaActual = contextoProblema.marcaTiempoActual();
-                    LocalDateTime ahora = marcaActual != null && marcaActual.isAfter(solicitud.tiempoSimuladoProgramado())
-                            ? marcaActual
-                            : solicitud.tiempoSimuladoProgramado();
+                    LocalDateTime programado = solicitud.tiempoSimuladoProgramado();
+                    // La hora que veía el operador al hacer clic queda detrás del backend: la unidad
+                    // vuelve a ese instante y la avería ocurre ahí (si no se puede, en la hora actual).
+                    boolean retroactiva = marcaActual != null && programado.isBefore(marcaActual)
+                            && retrocederUnidadA(unidad, programado);
+                    LocalDateTime ahora = retroactiva ? programado
+                            : marcaActual != null && marcaActual.isAfter(programado) ? marcaActual : programado;
                     LocalDateTime fin = contextoProblema.configuracionOperacion().finIndisponibilidadAveria(tipo, ahora);
                     // Si la unidad ya venía con una ruta EN_EJECUCION, la avería la abandona: se
                     // marca REEMPLAZADA y sus paradas aún no cumplidas quedan REASIGNADA, para que

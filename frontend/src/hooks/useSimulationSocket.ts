@@ -3,6 +3,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { simulationSocket } from '../services/simulationSocket';
 import { ingerirLote, ponerseAlDia } from '../services/ingestaLotes';
 import { useScenarioStore } from '../store/scenarioStore';
+import { simulationEngine } from '../engine/simulationEngine';
+import { parseBackendSimulatedTime } from '../utils/backendTime';
 
 /** Sin socket, cada cuánto se piden los lotes nuevos (antes 3 s con la instantánea completa). */
 const POLL_LOTES_SIN_SOCKET_MS = 1_000;
@@ -35,9 +37,26 @@ export function useSimulationSocket() {
     if (!id || transicion) return;
     simulationSocket.connect();
     const unsubscribe = simulationSocket.subscribe((tick) => {
+      if (tick.servidorMs) simulationEngine.registrarHoraServidor(tick.servidorMs);
       const current = useScenarioStore.getState();
-      if (current.transicion || current.ejecucion?.idEjecucion !== id || tick.estado.idEjecucion !== id) return;
-      void ingerirLote(queryClient, tick.estado, contextoActual(id));
+      if (current.transicion || current.ejecucion?.idEjecucion !== id) return;
+      if (tick.event === 'LOTE_ACTUALIZADO') {
+        if (tick.estado?.idEjecucion === id) void ingerirLote(queryClient, tick.estado, contextoActual(id));
+        return;
+      }
+      const aviso = tick.aviso;
+      if (!aviso || aviso.idEjecucion !== id) return;
+      if (aviso.tipo === 'RELOJ' && aviso.reloj) {
+        // Pausa o reanudación desde cualquier navegador: todos se detienen o siguen en la misma hora.
+        simulationEngine.actualizarReloj(aviso.reloj);
+        const ejecucion = current.ejecucion;
+        const estado = aviso.reloj.corriendo ? 'EN_CURSO' : 'PAUSADA';
+        if (ejecucion && ['EN_CURSO', 'PAUSADA'].includes(ejecucion.estado) && ejecucion.estado !== estado) {
+          current.setEjecucion({ ...ejecucion, estado });
+        }
+      } else if (aviso.tipo === 'AVERIA' && aviso.idUnidad && aviso.instante) {
+        simulationEngine.congelarVehiculo(aviso.idUnidad, parseBackendSimulatedTime(aviso.instante));
+      }
     });
     // Al (re)conectar se recupera lo publicado mientras no había socket.
     const unsubscribeEstado = simulationSocket.subscribeEstado(() => {

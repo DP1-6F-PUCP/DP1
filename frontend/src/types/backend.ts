@@ -211,6 +211,30 @@ export interface EstadoOperacionDTO {
   secuencia?: number;
   /** Pedidos nuevos o cambiados desde el lote anterior (se mezclan con los ya conocidos). */
   pedidosCambiados?: PedidoDTO[];
+  /** Hora común del mapa al publicar este lote. */
+  reloj?: RelojVisualDTO | null;
+}
+
+/**
+ * Hora que muestra el mapa, la misma en todos los navegadores: corriendo, es
+ * anclaSimulada + (ahora del servidor - anclaRealMs) * k; detenido, anclaSimulada.
+ * `version` sube con cada cambio de ancla (arranque, pausa, reanudación, atraso).
+ */
+export interface RelojVisualDTO {
+  anclaRealMs: number;
+  anclaSimulada: string;
+  k: number;
+  corriendo: boolean;
+  version: number;
+}
+
+/** Aviso inmediato entre lotes: RELOJ (pausa/reanudación) o AVERIA (unidad detenida en `instante`). */
+export interface AvisoOperacionDTO {
+  tipo: 'RELOJ' | 'AVERIA';
+  idEjecucion: string;
+  reloj: RelojVisualDTO | null;
+  idUnidad: string | null;
+  instante: string | null;
 }
 
 export interface PaginaPedidosDTO {
@@ -276,9 +300,14 @@ export interface ReporteSimulacionDTO {
 }
 
 export interface TickUpdateDTO {
-  event: string; // "LOTE_ACTUALIZADO"
-  estado: EstadoOperacionDTO;
+  event: 'LOTE_ACTUALIZADO' | 'RELOJ' | 'AVERIA';
+  /** Solo en LOTE_ACTUALIZADO. */
+  estado: EstadoOperacionDTO | null;
   alertas: EventoDTO[];
+  /** Hora del servidor al enviar (epoch ms), para igualar el reloj de este navegador. */
+  servidorMs?: number;
+  /** Solo en RELOJ y AVERIA. */
+  aviso?: AvisoOperacionDTO | null;
 }
 
 export interface ApiResponseDTO<T> {

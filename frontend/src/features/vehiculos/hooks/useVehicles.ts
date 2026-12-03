@@ -6,6 +6,7 @@ import { useAveriasProgramadasStore } from '../../../store/averiasProgramadasSto
 import { useScenarioStore } from '../../../store/scenarioStore';
 import { BreakdownType } from '../../../types';
 import { toBackendInstant } from '../../../utils/backendTime';
+import { simulationEngine } from '../../../engine/simulationEngine';
 
 export function useVehicles() {
   const { vehicles, isLoading, isError, refetch, estadoRaw } = useEstadoOperacion();
@@ -17,11 +18,21 @@ export function useVehicles() {
   // El backend no tiene un endpoint dedicado a "reportar averia" -- es una SolicitudOperacion
   // generica (ver ProgramarSolicitudRequest/TipoSolicitud.AVERIA) sobre la ejecucion activa.
   const reportBreakdownMutation = useMutation({
+    // La avería ocurre en la hora que muestra el mapa (no en la del servidor, que va adelante): el
+    // vehículo se detiene al instante en pantalla y el servidor la aplica en ese mismo punto.
+    onMutate: ({ vehicleId }) => {
+      const instante = simulationEngine.instanteVisibleMs();
+      if (instante != null) simulationEngine.congelarVehiculo(vehicleId, instante);
+      return { instante };
+    },
     mutationFn: async ({ vehicleId, type }: { vehicleId: string; type: BreakdownType; reason?: string }) => {
       if (!ejecucion) {
         throw new Error('No hay una simulación en curso.');
       }
-      if (!estadoRaw?.marcaTiempoActual) {
+      // La misma hora en que se detuvo en pantalla (onMutate), no una milésima después.
+      const visible = simulationEngine.instanteCongelado(vehicleId) ?? simulationEngine.instanteVisibleMs();
+      const instante = visible != null ? new Date(visible).toISOString() : estadoRaw?.marcaTiempoActual;
+      if (!instante) {
         throw new Error('No se conoce el instante simulado actual.');
       }
       // Bug real corregido: se mandaba String(type) ("1"/"2"/"3"), pero
@@ -32,7 +43,7 @@ export function useVehicles() {
       // de avanzar el reloj simulado: una sola averia mal formada congelaba la simulacion entera,
       // no solo la averia.
       await escenariosApi.programarSolicitud(ejecucion.idEjecucion, {
-        tiempoSimulado: toBackendInstant(estadoRaw.marcaTiempoActual),
+        tiempoSimulado: toBackendInstant(instante),
         tipoSolicitud: 'AVERIA',
         entidadObjetivo: vehicleId,
         valorNuevo: `TIPO_${type}`,
@@ -46,12 +57,13 @@ export function useVehicles() {
       programarAveria(vehicleId, type);
       addToast({
         type: 'warning',
-        title: `Avería tipo ${type} programada`,
-        description: `${vehicleId} se averiará en unos segundos.`,
+        title: `Avería tipo ${type}`,
+        description: `${vehicleId} detenido.`,
       });
       queryClient.invalidateQueries({ queryKey: ['estado-operacion'] });
     },
     onError: (error, { vehicleId }) => {
+      simulationEngine.descongelarVehiculo(vehicleId);
       addToast({
         type: 'error',
         title: `Error al averiar ${vehicleId}`,

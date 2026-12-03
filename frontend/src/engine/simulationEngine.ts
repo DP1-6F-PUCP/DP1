@@ -4,6 +4,19 @@ import { ordersAtSimulatedTime } from '../utils/orderVisibility';
 import { keepRecentOrders, MAX_LOADED_ORDERS } from '../utils/shipmentList';
 import { parseBackendSimulatedTime } from '../utils/backendTime';
 import { adaptBloqueo } from '../utils/backendAdapters';
+import type { RelojVisualDTO } from '../types/backend';
+
+/** Hora común del mapa (ver RelojVisualDTO), con su ancla ya convertida a ms. */
+interface RelojComun {
+  anclaRealMs: number;
+  anclaSimMs: number;
+  k: number;
+  corriendo: boolean;
+  version: number;
+}
+
+/** Muestras recientes de (hora del servidor - hora local) para estimar la diferencia de relojes. */
+const MUESTRAS_DESFASE = 20;
 
 /**
  * Motor de simulacion del front: singleton fuera del arbol de React, unica fuente de verdad del
@@ -224,6 +237,20 @@ export class SimulationEngine {
   private pedidosTotal = 0;
   /** Último rumbo conocido por vehículo: al detenerse conserva hacia dónde iba (como en un GPS). */
   private rumbos = new Map<string, number>();
+  /**
+   * Hora común del mapa enviada por el servidor: todos los navegadores calculan la misma con el
+   * reloj del servidor, en vez de cada uno su propio retraso según cuándo le llegó cada lote.
+   */
+  private reloj: RelojComun | null = null;
+  /** Hora del servidor - hora local (ms). Se estima con la hora que trae cada mensaje del socket. */
+  private desfaseServidorMs = 0;
+  private muestrasDesfase: number[] = [];
+  /**
+   * Vehículos averiados en la hora visible (id -> instante simulado): se detienen ahí al instante.
+   * Los lotes que el servidor calculó antes de aplicar la avería todavía los traen avanzando y se
+   * ignoran para ellos, hasta que llega uno que ya los trae averiados.
+   */
+  private congelados = new Map<string, { t: number; desdeMarcaMs: number | null }>();
   private ultimoSnapshot: EngineSnapshot = { vehiclePositions: new Map(), gruposDetenidos: [], buffering: true, nowSimMs: null, segundosDesdeUltimoLote: 0 };
 
   /** Descartar completamente el estado visual de una ejecución cerrada. */
@@ -247,9 +274,80 @@ export class SimulationEngine {
     this.buffering = true;
     this.k = 0;
     this.avanzando = false;
+    this.reloj = null;
+    this.congelados.clear();
     this.ultimoSnapshot = { vehiclePositions: new Map(), gruposDetenidos: [], buffering: true, nowSimMs: null, segundosDesdeUltimoLote: 0 };
     for (const fn of this.visualListeners) fn();
     for (const fn of this.listeners) fn(this.ultimoSnapshot);
+  }
+
+  /** Adopta la hora común del servidor si es más nueva que la conocida. */
+  actualizarReloj(reloj: RelojVisualDTO | null | undefined): void {
+    if (!reloj) return;
+    if (this.reloj && reloj.version <= this.reloj.version) return;
+    const anclaSimMs = parseBackendSimulatedTime(reloj.anclaSimulada);
+    if (!Number.isFinite(anclaSimMs)) return;
+    this.reloj = { anclaRealMs: reloj.anclaRealMs, anclaSimMs, k: reloj.k, corriendo: reloj.corriendo, version: reloj.version };
+    if (reloj.corriendo && !this.preparandoReproduccion) this.buffering = false;
+  }
+
+  /**
+   * Hora del servidor al enviar un mensaje. La diferencia observada es la real menos la demora de
+   * la red, así que la mayor de las recientes es la mejor estimación.
+   */
+  registrarHoraServidor(servidorMs: number): void {
+    if (!Number.isFinite(servidorMs)) return;
+    this.muestrasDesfase.push(servidorMs - Date.now());
+    if (this.muestrasDesfase.length > MUESTRAS_DESFASE) this.muestrasDesfase.shift();
+    this.desfaseServidorMs = Math.max(...this.muestrasDesfase);
+  }
+
+  /** Hora común del mapa ahora, dentro de lo ya recibido; null sin reloj del servidor. */
+  private relojComunMs(): number | null {
+    const r = this.reloj;
+    const fin = this.cuadros.at(-1)?.marcaMs;
+    if (!r || fin == null) return null;
+    const t = r.corriendo
+      ? r.anclaSimMs + Math.max(0, Date.now() + this.desfaseServidorMs - r.anclaRealMs) * r.k
+      : r.anclaSimMs;
+    const inicio = this.cuadros[0]?.marcaMs ?? t;
+    return Math.max(inicio, Math.min(t, fin));
+  }
+
+  /** Hora simulada que muestra el mapa en este momento (la que se usa al averiar). */
+  instanteVisibleMs(): number | null {
+    return this.ultimoSimNow;
+  }
+
+  /**
+   * Detiene un vehículo en `instanteMs` (avería): se recorta su recorrido ahí y queda quieto en el
+   * último nodo que alcanzó, el mismo que usa el servidor al aplicarla. Si la pantalla todavía no
+   * llega a esa hora, avanza normal hasta ahí y se detiene.
+   */
+  congelarVehiculo(id: string, instanteMs: number): void {
+    if (!Number.isFinite(instanteMs)) return;
+    const previo = this.congelados.get(id);
+    if (previo != null && previo.t <= instanteMs) return;
+    this.congelados.set(id, { t: instanteMs, desdeMarcaMs: null });
+    const linea = this.lineas.get(id);
+    if (linea && linea.length > 0) {
+      const pos = posicionEn(linea, instanteMs);
+      while (linea.length > 1 && linea[linea.length - 1].t > instanteMs) linea.pop();
+      if (pos) linea.push({ x: pos.nodo.x, y: pos.nodo.y, t: instanteMs, act: 'INACTIVO', ret: false, carga: pos.carga });
+    }
+    this.futuros.set(id, []);
+    this.claveVisual = '';
+    this.advance();
+  }
+
+  /** Hora en que se detuvo un vehículo averiado en pantalla (null si no está detenido). */
+  instanteCongelado(id: string): number | null {
+    return this.congelados.get(id)?.t ?? null;
+  }
+
+  /** La avería no se pudo enviar: el vehículo vuelve a seguir lo que mande el servidor. */
+  descongelarVehiculo(id: string): void {
+    this.congelados.delete(id);
   }
 
   /** Anclar una ejecución recién iniciada a su hora elegida, antes de mostrar el mapa. */
@@ -264,6 +362,8 @@ export class SimulationEngine {
 
   /** Esperar datos reales suficientes para cubrir Sa y el margen de recepción. */
   isPlaybackReady(): boolean {
+    // Con hora común: el servidor la echa a andar recién con el colchón inicial ya publicado.
+    if (this.reloj) return this.reloj.corriendo && this.cuadros.length > 0;
     const inicio = this.cuadros[0]?.marcaMs;
     const fin = this.cuadros.at(-1)?.marcaMs;
     return this.k > 0 && inicio != null && fin != null
@@ -274,6 +374,12 @@ export class SimulationEngine {
   startPreparedPlayback(): void {
     if (!this.preparandoReproduccion || !this.isPlaybackReady()) {
       throw new Error('Todavía no hay datos suficientes para iniciar la reproducción.');
+    }
+    if (this.reloj) {
+      this.preparandoReproduccion = false;
+      this.buffering = false;
+      this.advance();
+      return;
     }
     const inicio = this.cuadros[0].marcaMs!;
     const fin = this.cuadros.at(-1)!.marcaMs!;
@@ -326,6 +432,7 @@ export class SimulationEngine {
       // Si había datos previos, esperar el refetch de la ejecución nueva.
       if (teniaCuadros) return;
     }
+    this.actualizarReloj(frame.estadoRaw?.reloj);
 
     // Ignorar respuestas tardías: el polling y el WebSocket pueden llegar fuera de orden.
     const marcaMs = marcaTiempoActual ? parseBackendSimulatedTime(marcaTiempoActual) : null;
@@ -363,6 +470,13 @@ export class SimulationEngine {
     }
 
     for (const v of vehicles) {
+      // Averiado en la hora visible: los lotes calculados antes de aplicar la avería todavía lo traen
+      // avanzando y se ignoran; el primero que ya lo trae averiado vuelve a mandar.
+      const congelado = this.congelados.get(v.id);
+      if (congelado && congelado.desdeMarcaMs == null) {
+        if (v.status !== 'broken') continue;
+        congelado.desdeMarcaMs = marcaMs ?? congelado.t;
+      }
       const rutaActiva = routes.find((r) => r.vehicleId === v.id && r.status === 'in_progress');
       this.futuros.set(v.id, rutaActiva?.waypoints ?? v.returnPath ?? []);
       if (loteNuevo || !this.lineas.has(v.id)) {
@@ -474,7 +588,8 @@ export class SimulationEngine {
       this.buffering = false;
     }
 
-    const calculado = this.preparandoReproduccion ? this.ultimoSimNow : this.relojEnRender(renderTimeMs);
+    const calculado = this.preparandoReproduccion ? this.ultimoSimNow
+      : this.relojComunMs() ?? this.relojEnRender(renderTimeMs);
     const simNow = calculado == null ? this.ultimoSimNow
       : this.ultimoSimNow == null ? calculado : Math.max(this.ultimoSimNow, calculado);
     this.ultimoSimNow = simNow;
@@ -541,10 +656,19 @@ export class SimulationEngine {
         parseBackendSimulatedTime(bloqueo.fechaInicio) <= marcaVisibleMs
           && marcaVisibleMs <= parseBackendSimulatedTime(bloqueo.fechaFin))
       : null;
+    // Averiados en la hora visible que el lote en pantalla todavía no trae averiados.
+    const averiadosYa = new Set<string>();
+    if (simNow != null) {
+      for (const [id, c] of this.congelados) {
+        // Ya se ve el lote que lo trae averiado: desde aquí manda el servidor (p. ej. su reparación).
+        if (c.desdeMarcaMs != null && simNow >= c.desdeMarcaMs) this.congelados.delete(id);
+        else if (simNow >= c.t) averiadosYa.add(id);
+      }
+    }
     let firma = '';
     for (const v of base.data.vehicles) {
       const e = estados.get(v.id);
-      firma += `${v.id}:${e?.moviendo ?? false}:${e?.act ?? '-'}:${e?.ret ?? false}:${e?.carga ?? ''}:${e?.nodo.x ?? ''},${e?.nodo.y ?? ''};`;
+      firma += `${v.id}:${e?.moviendo ?? false}:${e?.act ?? '-'}:${e?.ret ?? false}:${e?.carga ?? ''}:${e?.nodo.x ?? ''},${e?.nodo.y ?? ''}:${averiadosYa.has(v.id)};`;
     }
     // La lista puede cambiar dentro del mismo lote, incluso sin vehículos en movimiento. También el
     // estado de un pedido (se entrega o entra en riesgo al avanzar el reloj visible): dentro de un
@@ -558,7 +682,8 @@ export class SimulationEngine {
     const blockedStreets = bloqueosVisibles
       ? bloqueosVisibles.flatMap(({ bloqueo, index }) => adaptBloqueo(bloqueo, index)) : base.data.blockedStreets;
 
-    const vehicles = base.data.vehicles.map((v) => {
+    const vehicles = base.data.vehicles.map((original) => {
+      const v = averiadosYa.has(original.id) ? { ...original, status: 'broken' as VehicleStatus } : original;
       const e = estados.get(v.id);
       if (!e) return v;
       // Regreso o camino a cargar según la trayectoria en este instante: gris y con lo que lleva
@@ -598,6 +723,10 @@ export class SimulationEngine {
 
   /** Retraso de render actual (ms reales que el mapa va detrás del backend). */
   retrasoRenderMs(): number {
+    const fin = this.cuadros.at(-1)?.marcaMs;
+    if (this.reloj && this.reloj.k > 0 && fin != null && this.ultimoSimNow != null) {
+      return Math.max(0, (fin - this.ultimoSimNow) / this.reloj.k);
+    }
     return this.renderDelayMs;
   }
 

@@ -4,6 +4,7 @@ import type { RutaDTO } from '../../types/backend';
 import { estadoVehiculo, type EstadoVehiculoFiltro } from '../../utils/filtrosMapa';
 import { duracionCorta } from '../../utils/estadoPedidos';
 import { parseBackendSimulatedTime } from '../../utils/backendTime';
+import { HEX_AVERIA_TIPO } from '../../utils/vehicleBreakdown';
 
 const HORA = 3_600_000;
 
@@ -28,7 +29,7 @@ export const ESTADO_FLOTA: Record<EstadoFlota, { label: string; hex: string; ayu
   entregando: { label: 'Entregando', hex: '#10B981', ayuda: 'Detenida en el destino, sirviendo un pedido' },
   refrigerio: { label: 'Refrigerio', hex: '#F59E0B', ayuda: 'Pausa de refrigerio del conductor' },
   almacen: { label: 'Va al almacén', hex: '#6B7280', ayuda: 'Ya repartió: vuelve a un almacén (o va a cargar)' },
-  averiado: { label: 'Averiado', hex: '#F43F5E', ayuda: 'Fuera de servicio por una avería' },
+  averiado: { label: 'Averiado', hex: HEX_AVERIA_TIPO[2], ayuda: 'Fuera de servicio por una avería' },
   mantenimiento: { label: 'Mantenimiento', hex: '#EA580C', ayuda: 'En mantenimiento preventivo o reparación' },
 };
 
@@ -42,11 +43,11 @@ export const esEstadoFlota = (valor: string | null): valor is EstadoFlota =>
 
 /** Tipos de avería: mismos colores y textos cortos que el menú de clic derecho del mapa. */
 export const OPCIONES_AVERIA: Array<{ tipo: BreakdownType; hex: string; titulo: string; detalle: string }> = [
-  { tipo: 1, hex: '#8B5CF6', titulo: 'Tipo 1 · menor', detalle: '2 h, se repara en el lugar' },
-  { tipo: 2, hex: '#F97316', titulo: 'Tipo 2 · intermedia', detalle: 'Hasta fin del siguiente turno' },
-  { tipo: 3, hex: '#EF4444', titulo: 'Tipo 3 · mayor', detalle: '≥ 2 días, va al almacén central' },
+  { tipo: 1, hex: HEX_AVERIA_TIPO[1], titulo: 'Tipo 1 · menor', detalle: '2 h, se repara en el lugar' },
+  { tipo: 2, hex: HEX_AVERIA_TIPO[2], titulo: 'Tipo 2 · intermedia', detalle: 'Hasta fin del siguiente turno' },
+  { tipo: 3, hex: HEX_AVERIA_TIPO[3], titulo: 'Tipo 3 · mayor', detalle: '≥ 2 días, va al almacén central' },
 ];
-export const HEX_AVERIA: Record<BreakdownType, string> = { 1: '#8B5CF6', 2: '#F97316', 3: '#EF4444' };
+export const HEX_AVERIA: Record<BreakdownType, string> = HEX_AVERIA_TIPO;
 
 /** Rangos del filtro por distancia al destino (rúbrica E11), semiabiertos [min, max[ en km. */
 export const RANGOS_DISTANCIA = [

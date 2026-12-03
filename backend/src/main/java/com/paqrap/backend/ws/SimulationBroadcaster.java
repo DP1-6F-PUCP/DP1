@@ -12,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -45,6 +46,19 @@ public class SimulationBroadcaster {
     @PostConstruct
     void suscribir() {
         servicioPlanificacion.suscribirPublicaciones(estado -> envios.execute(() -> difundir(estado)));
+        servicioPlanificacion.suscribirAvisos(aviso -> envios.execute(() -> difundirAviso(aviso)));
+    }
+
+    private void difundirAviso(com.paqrap.exposicion.ServicioPlanificacion.AvisoOperacionDTO aviso) {
+        if (!handler.hayOyentes()) {
+            return;
+        }
+        try {
+            handler.difundir(objectMapper.writeValueAsString(
+                    new TickUpdateDTO(aviso.tipo(), null, List.of(), System.currentTimeMillis(), aviso)));
+        } catch (JsonProcessingException ex) {
+            log.error("No se pudo serializar el aviso {}", aviso.tipo(), ex);
+        }
     }
 
     @PreDestroy
@@ -60,7 +74,7 @@ public class SimulationBroadcaster {
         var alertas = EnsambladorRespuestas.alertasRiesgoSLADesdeDTO(
                 servicioPlanificacion.consultarPedidos(new com.paqrap.exposicion.FiltroPedidos("PENDIENTE")),
                 estado.marcaTiempoActual(), HORAS_UMBRAL_SLA);
-        TickUpdateDTO tick = new TickUpdateDTO("LOTE_ACTUALIZADO", estado, alertas);
+        TickUpdateDTO tick = new TickUpdateDTO("LOTE_ACTUALIZADO", estado, alertas, System.currentTimeMillis(), null);
         try {
             handler.difundir(objectMapper.writeValueAsString(tick));
         } catch (JsonProcessingException ex) {
