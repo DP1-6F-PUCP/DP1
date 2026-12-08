@@ -41,7 +41,11 @@ public final class PlanificadorFactory {
                 config.setPresupuestoSegundos(tiempoMaximoComputoSegundos);
                 yield new SolucionadorALNS(config);
             }
-            case IPSO -> new PlanificadorIPSO(IPSOConfig.cargarDesde(configDatos));
+            case IPSO -> {
+                IPSOConfig config = IPSOConfig.cargarDesde(configDatos);
+                config.setPresupuestoSegundos(tiempoMaximoComputoSegundos);
+                yield new PlanificadorIPSO(config);
+            }
         };
     }
 }
