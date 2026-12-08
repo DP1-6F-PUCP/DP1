@@ -1,0 +1,26 @@
+# Override SOLO para emular localmente los recursos del servidor de despliegue
+# (2 vCPU Intel Xeon E5-2420 v2 @ 2.20GHz, 3.8 GiB RAM).
+#
+# Uso (con reconstrucción local para probar cambios propios):
+#   docker compose -f docker-compose.yml -f docker-compose.limit.yml up -d --build
+#
+# Si también necesitas exponer PostgreSQL en localhost:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.limit.yml up -d --build
+services:
+  backend:
+    # Aunque el servidor tiene 2 vCPU, el planificador (IPSO/ALNS) corre en 1 hilo
+    # (Executors.newSingleThreadScheduledExecutor) y un Xeon E5-2420 v2 @ 2.20GHz (Ivy Bridge)
+    # rinde aprox. 2x-3x menos por núcleo que una CPU moderna.
+    # 0.50 CPU en Docker limita el tiempo efectivo de cómputo para reproducir esa lentitud.
+    cpus: 0.50
+    mem_limit: 2g
+    environment:
+      JAVA_TOOL_OPTIONS: "-Duser.timezone=America/Lima -Xmx1536m"
+
+  db:
+    cpus: 0.50
+    mem_limit: 512m
+
+  frontend:
+    cpus: 0.25
+    mem_limit: 128m

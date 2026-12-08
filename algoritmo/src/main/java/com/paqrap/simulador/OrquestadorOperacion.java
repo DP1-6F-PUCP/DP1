@@ -215,9 +215,16 @@ public class OrquestadorOperacion {
     private final ReporteDesempeno reporte = new ReporteDesempeno();
 
     private EjecucionEscenario ejecucionActual;
-    private ScheduledExecutorService programador;
+    private volatile ScheduledExecutorService programador;
+    private volatile Thread hiloLote;
     private volatile boolean detenido = true;
     private volatile boolean pausado = false;
+    private boolean cierreCompletado = false;
+    private volatile boolean loteInterrumpido = false;
+
+    public boolean fueLoteInterrumpido() {
+        return loteInterrumpido;
+    }
 
     private volatile List<Ruta> ultimasRutas = List.of();
     private volatile List<com.paqrap.simulador.EventoSimulacion> ultimosEventos = List.of();
@@ -369,6 +376,8 @@ public class OrquestadorOperacion {
             }
         }
         this.detenido = false;
+        this.cierreCompletado = false;
+        this.loteInterrumpido = false;
         this.bloqueosNotificados.clear();
         this.bloqueosEnUltimaPlanificacion = Set.of();
         this.reloj = null;
@@ -407,8 +416,15 @@ public class OrquestadorOperacion {
         try {
             ejecutarSiguienteLote();
         } catch (Exception ex) {
-            log.error("Lote de planificación falló en la ejecución {}; el ciclo periódico continúa en el próximo lote",
-                    ejecucionActual != null ? ejecucionActual.getIdEjecucion() : "?", ex);
+            if (detenido) {
+                loteInterrumpido = true;
+                Thread.interrupted();
+                log.info("Lote de planificación interrumpido al detener la ejecución {}: {}",
+                        ejecucionActual != null ? ejecucionActual.getIdEjecucion() : "?", ex.getMessage());
+            } else {
+                log.error("Lote de planificación falló en la ejecución {}; el ciclo periódico continúa en el próximo lote",
+                        ejecucionActual != null ? ejecucionActual.getIdEjecucion() : "?", ex);
+            }
         }
     }
 
@@ -554,6 +570,18 @@ public class OrquestadorOperacion {
      * política de entrega a tiempo es irrenunciable).
      */
     public synchronized void ejecutarSiguienteLote() {
+        if (detenido || pausado) {
+            return;
+        }
+        hiloLote = Thread.currentThread();
+        try {
+            ejecutarSiguienteLoteInterno();
+        } finally {
+            hiloLote = null;
+        }
+    }
+
+    private void ejecutarSiguienteLoteInterno() {
         if (detenido || pausado) {
             return;
         }
@@ -712,8 +740,19 @@ public class OrquestadorOperacion {
                 contextoProblema.almacenes(), contextoProblema.vehiculos(), contextoProblema.ciudad(),
                 contextoProblema.configuracionOperacion());
 
+        if (detenido || Thread.currentThread().isInterrupted()) {
+            loteInterrumpido = true;
+            Thread.interrupted();
+            return;
+        }
+
         long inicioMs = System.currentTimeMillis();
         List<Ruta> rutasNuevas = planificador.planificarRutas(contextoDelLote);
+        if (detenido || Thread.currentThread().isInterrupted()) {
+            loteInterrumpido = true;
+            Thread.interrupted();
+            return;
+        }
         // Ni ALNS ni IPSO registran la ruta que crean en UnidadTransporte.getRutas() -- sin esto,
         // UnidadTransporte.rutaEnEjecucion() (de donde sale rutasEnCurso arriba) siempre
         // encontraba una lista vacía y devolvía null, así que el fix de continuidad entre lotes
@@ -941,26 +980,66 @@ public class OrquestadorOperacion {
     }
 
     /** Detiene el ciclo periódico. Si la ejecución no terminó por incumplimiento, la marca {@code FINALIZADA}. */
-    public synchronized void detener() {
-        detener(EstadoEjecucion.FINALIZADA);
+    public void detener() {
+        detenerSiActivo(EstadoEjecucion.FINALIZADA);
+    }
+
+    /**
+     * Detiene el ciclo periódico de forma idempotente.
+     *
+     * @return {@code true} si esta llamada ejecutó el cierre, o {@code false} si ya estaba cerrada.
+     */
+    public boolean detenerSiActivo() {
+        return detenerSiActivo(EstadoEjecucion.FINALIZADA);
     }
 
     /**
      * Detiene el ciclo porque el backend se apaga: la ejecución queda {@code INTERRUMPIDA} con motivo
      * {@code REINICIO_SERVIDOR}, y el reporte final se arma igual con lo simulado hasta aquí.
      */
-    public synchronized void detenerPorApagado() {
-        if (detenido) {
-            return;
+    public void detenerPorApagado() {
+        detenido = true;
+        interrumpirProgramadorSiExterno();
+        synchronized (this) {
+            if (cierreCompletado) {
+                return;
+            }
+            motivoForzado = "REINICIO_SERVIDOR";
+            ejecutarCierreSincronizado(EstadoEjecucion.INTERRUMPIDA);
         }
-        motivoForzado = "REINICIO_SERVIDOR";
-        detener(EstadoEjecucion.INTERRUMPIDA);
     }
 
     private String motivoForzado;
 
-    private void detener(EstadoEjecucion estadoFinal) {
+    private boolean detenerSiActivo(EstadoEjecucion estadoFinal) {
         detenido = true;
+        interrumpirProgramadorSiExterno();
+        synchronized (this) {
+            if (cierreCompletado) {
+                return false;
+            }
+            ejecutarCierreSincronizado(estadoFinal);
+            return true;
+        }
+    }
+
+    private void interrumpirProgramadorSiExterno() {
+        ScheduledExecutorService exec = programador;
+        if (exec == null) {
+            return;
+        }
+        // Si quien detiene es un hilo externo (p. ej. petición HTTP), interrumpimos al hilo del lote
+        // para abortar cuanto antes la planificación en curso; si es el propio hilo del lote (colapso
+        // o fin de periodo), solo hacemos shutdown() para no auto-interrumpir el cierre/BD.
+        if (Thread.currentThread() != hiloLote) {
+            exec.shutdownNow();
+        } else {
+            exec.shutdown();
+        }
+    }
+
+    private void ejecutarCierreSincronizado(EstadoEjecucion estadoFinal) {
+        cierreCompletado = true;
         if (programador != null) {
             programador.shutdown();
         }
