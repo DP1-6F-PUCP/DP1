@@ -20,6 +20,8 @@ public class IPSOConfig {
     private double inercia = 0.35;
     private double umbralEstancamiento = 1.0e-4;
     private long semillaAleatoria = System.nanoTime();
+    private int maxSinMejora = 40;
+    private double presupuestoSegundos = 0.0;
 
     /**
      * Construye una configuración a partir de un mapa de datos (típicamente el resultado de
@@ -39,6 +41,8 @@ public class IPSOConfig {
         c.inercia = LectorJson.getDouble(datos, "inercia", c.inercia);
         c.umbralEstancamiento = LectorJson.getDouble(datos, "umbralEstancamiento", c.umbralEstancamiento);
         c.semillaAleatoria = (long) LectorJson.getDouble(datos, "semillaAleatoria", c.semillaAleatoria);
+        c.maxSinMejora = LectorJson.getInt(datos, "maxSinMejora", c.maxSinMejora);
+        c.presupuestoSegundos = LectorJson.getDouble(datos, "presupuestoSegundos", c.presupuestoSegundos);
         return c;
     }
 
@@ -111,6 +115,24 @@ public class IPSOConfig {
 
     public IPSOConfig setSemillaAleatoria(long semilla) {
         this.semillaAleatoria = semilla;
+        return this;
+    }
+
+    public int getMaxSinMejora() {
+        return maxSinMejora;
+    }
+
+    public IPSOConfig setMaxSinMejora(int maxSinMejora) {
+        this.maxSinMejora = maxSinMejora;
+        return this;
+    }
+
+    public double getPresupuestoSegundos() {
+        return presupuestoSegundos;
+    }
+
+    public IPSOConfig setPresupuestoSegundos(double presupuestoSegundos) {
+        this.presupuestoSegundos = presupuestoSegundos;
         return this;
     }
 }

@@ -202,17 +202,31 @@ public class ClusterizadorPedidos {
                         // en el cliente pasando a cargar.
                         almacen = null;
                         llegada = null;
-                        Almacen aqui = almacenes.stream()
-                                .filter(a -> a.getPosicion().equals(plan.posicion) && a.tieneStock(parte))
-                                .findFirst().orElse(null);
-                        for (Almacen a : aqui != null ? List.of(aqui) : almacenes) {
-                            if (!a.tieneStock(parte)) {
-                                continue;
+                        Almacen aqui = null;
+                        for (int ai = 0; ai < almacenes.size(); ai++) {
+                            Almacen a = almacenes.get(ai);
+                            if (a.getPosicion().equals(plan.posicion) && a.tieneStock(parte)) {
+                                aqui = a;
+                                break;
                             }
-                            Llegada l = estimarLlegada(plan, pedido, ciudad, bloqueos, refrigerioSeg, aqui != null ? null : a);
-                            if (l != null && (llegada == null || l.instante().isBefore(llegada.instante()))) {
+                        }
+                        if (aqui != null) {
+                            Llegada l = estimarLlegada(plan, pedido, ciudad, bloqueos, refrigerioSeg, null);
+                            if (l != null) {
                                 llegada = l;
-                                almacen = a;
+                                almacen = aqui;
+                            }
+                        } else {
+                            for (int ai = 0; ai < almacenes.size(); ai++) {
+                                Almacen a = almacenes.get(ai);
+                                if (!a.tieneStock(parte)) {
+                                    continue;
+                                }
+                                Llegada l = estimarLlegada(plan, pedido, ciudad, bloqueos, refrigerioSeg, a);
+                                if (l != null && (llegada == null || l.instante().isBefore(llegada.instante()))) {
+                                    llegada = l;
+                                    almacen = a;
+                                }
                             }
                         }
                     }
@@ -296,6 +310,29 @@ public class ClusterizadorPedidos {
             salida = salida.plusSeconds(refrigerioSeg);
             tomoRefrigerio = true;
         }
+        double velocidad = plan.unidad.getTipoVehiculo().getVelocidadKmH();
+        double kmMin;
+        if (cargarEn != null) {
+            Double hastaAlmacenCache = plan.kmHastaAlmacen.get(cargarEn);
+            double minHastaAlmacen = hastaAlmacenCache != null ? hastaAlmacenCache
+                    : (Math.abs(plan.posicion.x() - cargarEn.getPosicion().x())
+                            + Math.abs(plan.posicion.y() - cargarEn.getPosicion().y()));
+            double minAlmacenDestino = Math.abs(cargarEn.getPosicion().x() - pedido.getDestino().x())
+                    + Math.abs(cargarEn.getPosicion().y() - pedido.getDestino().y());
+            kmMin = minHastaAlmacen + minAlmacenDestino;
+        } else {
+            kmMin = Math.abs(plan.posicion.x() - pedido.getDestino().x())
+                    + Math.abs(plan.posicion.y() - pedido.getDestino().y());
+        }
+        LocalDateTime llegadaMin = salida.plusSeconds(Math.round((kmMin / velocidad) * 3600.0));
+        if (!plan.refrigerioTomado && !tomoRefrigerio && llegadaMin.isAfter(plan.refrigerioIdeal)) {
+            llegadaMin = llegadaMin.plusSeconds(refrigerioSeg);
+        }
+        if (llegadaMin.isAfter(pedido.getFechaLimite())
+                || (plan.inicioMantenimiento != null && llegadaMin.isAfter(plan.inicioMantenimiento))) {
+            return null;
+        }
+
         double km;
         try {
             if (cargarEn != null) {

@@ -50,6 +50,13 @@ public class IPSOOptimizador {
     private final double duracionRefrigerioHoras;
     private final boolean refrigerioTomadoInicial;
 
+    private final double velocidadKmH;
+    private final double costoPorKm;
+    private final int capacidadVehiculo;
+    private final double refrigerioIdealHoras;
+    private int[] cantidadesArr;
+    private double[] limiteHorasArr;
+
     private double[][] distancias;
     private int indiceDeposito;
     private int ultimaIteracionMejora;
@@ -90,6 +97,10 @@ public class IPSOOptimizador {
         LocalDateTime inicioTurno = operacion.inicioTurnoQueContiene(horaSalida);
         this.inicioRefrigerioIdeal = operacion.inicioRefrigerioMasTardio(inicioTurno);
         this.refrigerioTomadoInicial = inicioTurno.equals(unidad.getTiempoInicioTurnoActual()) && unidad.isRefrigerioTomado();
+        this.velocidadKmH = unidad.getTipoVehiculo().getVelocidadKmH();
+        this.costoPorKm = unidad.getTipoVehiculo().getCostoPorKm();
+        this.capacidadVehiculo = unidad.getTipoVehiculo().getCapacidad();
+        this.refrigerioIdealHoras = java.time.Duration.between(horaSalida, inicioRefrigerioIdeal).toSeconds() / 3600.0;
     }
 
     /**
@@ -98,6 +109,10 @@ public class IPSOOptimizador {
      * @return resultado con la secuencia óptima, costo, duración y cumplimiento de plazos
      */
     public ResultadoIPSO ejecutar() {
+        return ejecutar(0L);
+    }
+
+    public ResultadoIPSO ejecutar(long deadlineNanos) {
         int n = pedidos.size();
         if (n == 0) {
             return new ResultadoIPSO(new ArrayList<>(), 0.0, 0.0, true);
@@ -106,8 +121,13 @@ public class IPSOOptimizador {
         if (Thread.currentThread().isInterrupted()) {
             return new ResultadoIPSO(new ArrayList<>(), 0.0, 0.0, true);
         }
+        inicializarArreglosPrimitivos(n);
         if (n == 1) {
             return traducirResultado(new int[]{0});
+        }
+        if (n <= 4) {
+            ultimaIteracionMejora = 0;
+            return traducirResultado(resolverExactoPequeno(n));
         }
 
         Particula[] poblacion = inicializarPoblacion(n);
@@ -130,7 +150,12 @@ public class IPSOOptimizador {
         ultimaIteracionMejora = 0;
 
         int t = 0;
-        while (t < config.getIteracionesMaximasT() && !Thread.currentThread().isInterrupted()) {
+        int sinMejora = 0;
+        int maxSinMejora = config.getMaxSinMejora();
+        while (t < config.getIteracionesMaximasT() && !Thread.currentThread().isInterrupted()
+                && (maxSinMejora <= 0 || sinMejora < maxSinMejora)
+                && (deadlineNanos <= 0 || System.nanoTime() < deadlineNanos)) {
+            boolean mejoroIteracion = false;
             for (Particula p : poblacion) {
                 List<OperadorIntercambio> nuevaVelocidad = combinarVelocidad(p.getVelocidad(), p.getPosicion(),
                         p.getMejorPersonal(), gBest);
@@ -154,6 +179,7 @@ public class IPSOOptimizador {
                     fitnessGBest = fit;
                     gBest = nuevaPosicion.clone();
                     ultimaIteracionMejora = t;
+                    mejoroIteracion = true;
                 }
             }
 
@@ -168,21 +194,63 @@ public class IPSOOptimizador {
                         fitnessGBest = p.getFitnessMejorPersonal();
                         gBest = p.getMejorPersonal().clone();
                         ultimaIteracionMejora = t;
+                        mejoroIteracion = true;
                     }
                 }
             }
 
+            sinMejora = mejoroIteracion ? 0 : sinMejora + 1;
             t++;
         }
 
         return traducirResultado(gBest);
     }
 
+    private void inicializarArreglosPrimitivos(int n) {
+        this.cantidadesArr = new int[n];
+        this.limiteHorasArr = new double[n];
+        for (int i = 0; i < n; i++) {
+            Pedido p = pedidos.get(i);
+            this.cantidadesArr[i] = cantidades.getOrDefault(p, p.getCantidadSolicitada());
+            this.limiteHorasArr[i] = java.time.Duration.between(horaSalida, p.getFechaLimite()).toSeconds() / 3600.0;
+        }
+    }
+
+    private int[] resolverExactoPequeno(int n) {
+        int[] perm = new int[n];
+        for (int i = 0; i < n; i++) {
+            perm[i] = i;
+        }
+        int[] mejor = perm.clone();
+        double mejorCosto = costoRuta(perm);
+        int[] c = new int[n];
+        int i = 0;
+        while (i < n) {
+            if (c[i] < i) {
+                int swapIdx = (i % 2 == 0) ? 0 : c[i];
+                int tmp = perm[swapIdx];
+                perm[swapIdx] = perm[i];
+                perm[i] = tmp;
+                double costo = costoRuta(perm);
+                if (costo < mejorCosto) {
+                    mejorCosto = costo;
+                    System.arraycopy(perm, 0, mejor, 0, n);
+                }
+                c[i]++;
+                i = 0;
+            } else {
+                c[i] = 0;
+                i++;
+            }
+        }
+        return mejor;
+    }
+
     private void construirMatrizDistancias() {
         int n = pedidos.size();
         indiceDeposito = n;
         distancias = new double[n + 1][n + 1];
-        List<Nodo> puntos = new ArrayList<>();
+        List<Nodo> puntos = new ArrayList<>(n + 1);
         for (Pedido pedido : pedidos) {
             puntos.add(pedido.getDestino());
         }
@@ -191,19 +259,18 @@ public class IPSOOptimizador {
             if (Thread.currentThread().isInterrupted()) {
                 return;
             }
-            for (int j = 0; j <= n; j++) {
-                if (i == j) {
-                    distancias[i][j] = 0.0;
-                } else {
-                    try {
-                        distancias[i][j] = CalculadorDistancia.distanciaKm(ciudad, bloqueos, horaSalida,
-                                puntos.get(i), puntos.get(j));
-                    } catch (IllegalStateException sinCaminoEnHoraSalida) {
-                        Nodo a = puntos.get(i);
-                        Nodo b = puntos.get(j);
-                        distancias[i][j] = (Math.abs(a.x() - b.x()) + Math.abs(a.y() - b.y())) + 10_000.0;
-                    }
+            distancias[i][i] = 0.0;
+            for (int j = i + 1; j <= n; j++) {
+                double d;
+                try {
+                    d = CalculadorDistancia.distanciaKm(ciudad, bloqueos, horaSalida, puntos.get(i), puntos.get(j));
+                } catch (IllegalStateException sinCaminoEnHoraSalida) {
+                    Nodo a = puntos.get(i);
+                    Nodo b = puntos.get(j);
+                    d = (Math.abs(a.x() - b.x()) + Math.abs(a.y() - b.y())) + 10_000.0;
                 }
+                distancias[i][j] = d;
+                distancias[j][i] = d;
             }
         }
     }
@@ -251,27 +318,19 @@ public class IPSOOptimizador {
 
         int nodoAnterior = indiceDeposito;
         for (int idx : permutacion) {
-            Pedido pedido = pedidos.get(idx);
-            cargaTotal += cantidades.getOrDefault(pedido, pedido.getCantidadSolicitada());
+            cargaTotal += cantidadesArr[idx];
 
-            // Bug real encontrado (ver comentario de los campos de refrigerio arriba): sin esto,
-            // el PSO evaluaba secuencias como "a tiempo" ignorando que el vehiculo puede tener que
-            // parar a refrigerar a mitad de ruta -- misma logica que EvaluadorCostos.recalcularRuta
-            // de ALNS (insertar la pausa apenas se cruza el punto medio del turno).
-            LocalDateTime instanteActual = horaSalida.plusMinutes(Math.round(tiempoAcumuladoHoras * 60));
-            if (!refrigerioTomado && !instanteActual.isBefore(inicioRefrigerioIdeal)) {
+            if (!refrigerioTomado && tiempoAcumuladoHoras >= refrigerioIdealHoras) {
                 tiempoAcumuladoHoras += duracionRefrigerioHoras;
                 refrigerioTomado = true;
             }
 
             double distanciaTramo = distancias[nodoAnterior][idx];
             distanciaTotalKm += distanciaTramo;
-            tiempoAcumuladoHoras += distanciaTramo / unidad.getTipoVehiculo().getVelocidadKmH();
+            tiempoAcumuladoHoras += distanciaTramo / velocidadKmH;
 
-            LocalDateTime llegadaEstimada = horaSalida.plusMinutes(Math.round(tiempoAcumuladoHoras * 60));
-            if (llegadaEstimada.isAfter(pedido.getFechaLimite())) {
-                double horasTarde = java.time.Duration.between(pedido.getFechaLimite(), llegadaEstimada).toMinutes() / 60.0;
-                penalizacionPlazos += horasTarde * PENALIZACION_POR_HORA_TARDIA;
+            if (tiempoAcumuladoHoras > limiteHorasArr[idx]) {
+                penalizacionPlazos += (tiempoAcumuladoHoras - limiteHorasArr[idx]) * PENALIZACION_POR_HORA_TARDIA;
             }
 
             tiempoAcumuladoHoras += TIEMPO_ENTREGA_HORAS;
@@ -279,10 +338,10 @@ public class IPSOOptimizador {
         }
         distanciaTotalKm += distancias[nodoAnterior][indiceDeposito];
 
-        double costoDistancia = distanciaTotalKm * unidad.getTipoVehiculo().getCostoPorKm();
+        double costoDistancia = distanciaTotalKm * costoPorKm;
 
         double penalizacionCapacidad = 0.0;
-        int exceso = cargaTotal - unidad.getTipoVehiculo().getCapacidad();
+        int exceso = cargaTotal - capacidadVehiculo;
         if (exceso > 0) {
             penalizacionCapacidad = exceso * PENALIZACION_POR_UNIDAD_EXCEDENTE;
         }

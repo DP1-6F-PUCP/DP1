@@ -57,6 +57,10 @@ public class PlanificadorIPSO implements Planificador {
             }
         }
 
+        long deadlineNanos = config.getPresupuestoSegundos() > 0
+                ? System.nanoTime() + Math.max(50_000_000L, Math.round((config.getPresupuestoSegundos() - 0.1) * 1_000_000_000.0))
+                : 0L;
+
         List<Ruta> nuevasRutas = new ArrayList<>();
         List<ClusterizadorPedidos.LoteVehiculo> lotes = List.of();
         if (!pedidosPendientes.isEmpty()) {
@@ -82,29 +86,40 @@ public class PlanificadorIPSO implements Planificador {
             // el orden de entregas se optimiza desde el almacén, no desde donde quedó.
             Almacen cargarEn = lote.almacen != null && !lote.almacen.getPosicion().equals(lote.unidad.getPosicion())
                     ? lote.almacen : null;
-            IPSOOptimizador ipso = new IPSOOptimizador(lote.pedidos, lote.cantidades,
-                    cargarEn != null ? cargarEn.getPosicion() : lote.unidad.getPosicion(), lote.unidad,
-                    contexto.ciudad(), contexto.bloqueos(), config, contexto.marcaTiempoActual(),
-                    contexto.configuracionOperacion());
-            ResultadoIPSO resultado = ipso.ejecutar();
-            sumaIteracionMejora += ipso.getUltimaIteracionMejora();
+
+            List<Pedido> secuencia;
+            double costoEstimado;
+            double duracionEstimada;
+            if (deadlineNanos > 0 && System.nanoTime() >= deadlineNanos) {
+                secuencia = lote.pedidos;
+                costoEstimado = costoTramoCarga(lote.unidad, cargarEn, contexto);
+                duracionEstimada = 0.0;
+            } else {
+                IPSOOptimizador ipso = new IPSOOptimizador(lote.pedidos, lote.cantidades,
+                        cargarEn != null ? cargarEn.getPosicion() : lote.unidad.getPosicion(), lote.unidad,
+                        contexto.ciudad(), contexto.bloqueos(), config, contexto.marcaTiempoActual(),
+                        contexto.configuracionOperacion());
+                ResultadoIPSO resultado = ipso.ejecutar(deadlineNanos);
+                sumaIteracionMejora += ipso.getUltimaIteracionMejora();
+                costoEstimado = resultado.costoTotal() + costoTramoCarga(lote.unidad, cargarEn, contexto);
+                duracionEstimada = resultado.duracionTotalHoras();
+                // IPSO solo PENALIZA el retraso en su función de costo (300/h), así que puede preferir
+                // un orden más corto que llega tarde a alguna parada. El orden del agrupamiento
+                // (por urgencia) es puntual por construcción: si el del PSO no lo es, se usa ese.
+                secuencia = resultado.secuenciaOptima();
+                if (!esPuntual(lote.unidad, secuencia, contexto, cargarEn)) {
+                    secuencia = lote.pedidos;
+                }
+            }
 
             Ruta ruta = new Ruta(Ruta.generarId(lote.unidad.getIdUnidad(), contexto.marcaTiempoActual(), "R" + (++contadorRutas)),
                     contexto.marcaTiempoActual(), lote.unidad);
             if (cargarEn != null) {
                 ruta.programarCarga(cargarEn);
             }
-            ruta.setCostoEstimado(resultado.costoTotal() + costoTramoCarga(lote.unidad, cargarEn, contexto));
-            ruta.setDuracionEstimada(resultado.duracionTotalHoras());
+            ruta.setCostoEstimado(costoEstimado);
+            ruta.setDuracionEstimada(duracionEstimada);
             ruta.setEstado(EstadoRuta.PLANIFICADA);
-
-            // IPSO solo PENALIZA el retraso en su función de costo (300/h), así que puede preferir
-            // un orden más corto que llega tarde a alguna parada. El orden del agrupamiento
-            // (por urgencia) es puntual por construcción: si el del PSO no lo es, se usa ese.
-            List<Pedido> secuencia = resultado.secuenciaOptima();
-            if (!esPuntual(lote.unidad, secuencia, contexto, cargarEn)) {
-                secuencia = lote.pedidos;
-            }
             try {
                 asignarParadasConLlegadas(ruta, secuencia, lote.cantidades, lote.unidad.getTipoVehiculo().getVelocidadKmH(),
                         contexto);
