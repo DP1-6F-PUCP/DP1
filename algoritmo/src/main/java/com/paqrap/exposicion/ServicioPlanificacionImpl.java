@@ -317,6 +317,21 @@ public class ServicioPlanificacionImpl implements ServicioPlanificacion {
     }
 
     private void publicarEstado(OrquestadorOperacion orquestador) {
+        String id = orquestador.getEjecucionActual().getIdEjecucion();
+        EstadoOperacionDTO publicadoActual = estadoPublicado;
+        if (orquestador.fueLoteInterrumpido() && publicadoActual != null && id.equals(publicadoActual.idEjecucion())) {
+            // El lote en curso fue abortado al detener: reutilizamos el último snapshot consistente
+            // publicado en vez de leer objetos del dominio que pudieron quedar a medio modificar.
+            CierrePublicado cierreLimpio = new CierrePublicado(publicadoActual, pedidosPublicados);
+            if (orquestador.getEjecucionActual().getFinReal() != null && !reportesFinales.containsKey(id)) {
+                ReporteSimulacionDTO reporte = crearReporte(orquestador, cierreLimpio);
+                if (reportesFinales.putIfAbsent(id, reporte) == null) {
+                    reportesPendientesDeGuardar.put(id, orquestador);
+                    guardarReportePendiente(id);
+                }
+            }
+            return;
+        }
         ContextoProblema contexto = orquestador.getContextoProblema();
         // Solo se vuelven a convertir los pedidos que todavía pueden cambiar: uno ENTREGADA ya no
         // cambia nunca, así que se reutiliza su DTO. Antes se convertían y comparaban TODOS los
@@ -370,7 +385,6 @@ public class ServicioPlanificacionImpl implements ServicioPlanificacion {
                 log.warn("Un oyente de publicaciones falló: {}", ex.getMessage());
             }
         }
-        String id = orquestador.getEjecucionActual().getIdEjecucion();
         CierrePublicado cierre = new CierrePublicado(estadoPublicado, pedidosPublicados);
         // El lote que produce el colapso no reemplaza la última planificación sin incumplimientos.
         if (orquestador.getAnclaUltimoLote() != null && orquestador.getEjecucionActual().getEstado()
@@ -1100,9 +1114,10 @@ public class ServicioPlanificacionImpl implements ServicioPlanificacion {
     @Override
     public void detenerEjecucion(String idEjecucion) {
         OrquestadorOperacion orq = orquestadorDe(idEjecucion);
-        orq.detener();
-        repositorioOperacion.registrarActualizacionEjecucion(orq.getEjecucionActual(), orq.getMotivoFinalizacion(),
-                orq.getContextoProblema().marcaTiempoActual());
+        if (orq.detenerSiActivo()) {
+            repositorioOperacion.registrarActualizacionEjecucion(orq.getEjecucionActual(), orq.getMotivoFinalizacion(),
+                    orq.getContextoProblema().marcaTiempoActual());
+        }
     }
 
     @Override

@@ -65,11 +65,17 @@ public class PlanificadorIPSO implements Planificador {
                     contexto.marcaTiempoActual(), contexto.configuracionOperacion().maxParadasPorRuta(),
                     contexto.configuracionOperacion(), contexto.ciudad(), contexto.bloqueos(),
                     contexto.mantenimientos());
+            if (Thread.currentThread().isInterrupted()) {
+                return List.of();
+            }
         }
 
         int contadorRutas = 0;
         long sumaIteracionMejora = 0;
         for (ClusterizadorPedidos.LoteVehiculo lote : lotes) {
+            if (Thread.currentThread().isInterrupted()) {
+                return List.of();
+            }
             // Desde la posición REAL del vehículo (antes: desde el almacén del lote), que es desde
             // donde de verdad arranca la ruta (ver asignarParadasConLlegadas / MotorSimulacion).
             // Si la unidad no está en el almacén del lote (volvía vacía), primero va a cargar ahí:

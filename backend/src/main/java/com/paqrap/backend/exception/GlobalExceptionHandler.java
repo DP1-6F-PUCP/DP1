@@ -2,6 +2,7 @@ package com.paqrap.backend.exception;
 
 import com.paqrap.backend.dto.ApiErrorDTO;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.catalina.connector.ClientAbortException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
@@ -9,6 +10,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
@@ -60,6 +62,11 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorDTO> manejarEstadoInvalido(IllegalStateException ex) {
         log.warn("Transición de estado inválida: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiErrorDTO.of("INVALID_STATE", ex.getMessage()));
+    }
+
+    @ExceptionHandler({AsyncRequestNotUsableException.class, ClientAbortException.class})
+    public void manejarDesconexionCliente(Exception ex) {
+        log.debug("Cliente cerró la conexión antes de completar la respuesta: {}", ex.getMessage());
     }
 
     @ExceptionHandler(Exception.class)

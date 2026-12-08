@@ -159,12 +159,21 @@ public class ClusterizadorPedidos {
         Map<UnidadTransporte, LoteVehiculo> lotes = new LinkedHashMap<>();
 
         for (Pedido pedido : pendientes) {
+            if (Thread.currentThread().isInterrupted()) {
+                return List.of();
+            }
             int restante = pedido.cantidadPorPlanificar();
             Set<Plan> usados = new java.util.HashSet<>();
             while (restante > 0) {
+                if (Thread.currentThread().isInterrupted()) {
+                    return List.of();
+                }
                 // Candidatas: llegan a tiempo y tienen espacio libre (aunque no alcance para todo).
                 List<Candidato> candidatos = new ArrayList<>();
                 for (Plan plan : planes) {
+                    if (Thread.currentThread().isInterrupted()) {
+                        return List.of();
+                    }
                     if (usados.contains(plan)) {
                         continue; // una unidad lleva una sola parte de cada pedido
                     }

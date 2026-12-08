@@ -102,6 +102,7 @@ public class SolucionadorALNS implements PlanificadorRutas {
         // real es la red de seguridad que faltaba (antes tiempoMaximoComputoSegundos solo generaba
         // un WARN despues de terminar, nunca interrumpia nada) -- <=0 preserva "sin limite".
         while (iteracion <= configuracion.getMaxIteraciones() && contadorSinMejora < configuracion.getMaxSinMejora()
+                && !Thread.currentThread().isInterrupted()
                 && (presupuestoSegundos <= 0 || (System.currentTimeMillis() - inicioMs) / 1000.0 < presupuestoSegundos)) {
             Solucion vecina = solucionActual.copiar();
 
@@ -200,6 +201,10 @@ public class SolucionadorALNS implements PlanificadorRutas {
             }
 
             iteracion++;
+        }
+
+        if (Thread.currentThread().isInterrupted()) {
+            return List.of();
         }
 
         List<Ruta> rutasFinales = mejorSolucion.aRutas();

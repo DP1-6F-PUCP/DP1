@@ -103,6 +103,9 @@ public class IPSOOptimizador {
             return new ResultadoIPSO(new ArrayList<>(), 0.0, 0.0, true);
         }
         construirMatrizDistancias();
+        if (Thread.currentThread().isInterrupted()) {
+            return new ResultadoIPSO(new ArrayList<>(), 0.0, 0.0, true);
+        }
         if (n == 1) {
             return traducirResultado(new int[]{0});
         }
@@ -127,7 +130,7 @@ public class IPSOOptimizador {
         ultimaIteracionMejora = 0;
 
         int t = 0;
-        while (t < config.getIteracionesMaximasT()) {
+        while (t < config.getIteracionesMaximasT() && !Thread.currentThread().isInterrupted()) {
             for (Particula p : poblacion) {
                 List<OperadorIntercambio> nuevaVelocidad = combinarVelocidad(p.getVelocidad(), p.getPosicion(),
                         p.getMejorPersonal(), gBest);
@@ -185,6 +188,9 @@ public class IPSOOptimizador {
         }
         puntos.add(deposito);
         for (int i = 0; i <= n; i++) {
+            if (Thread.currentThread().isInterrupted()) {
+                return;
+            }
             for (int j = 0; j <= n; j++) {
                 if (i == j) {
                     distancias[i][j] = 0.0;
