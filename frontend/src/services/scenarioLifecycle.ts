@@ -19,7 +19,7 @@ function limpiarVista(client: QueryClient, conservarInicio = false) {
   reiniciarIngesta();
   if (!conservarInicio) useScenarioStore.setState({ playbackStartedAtMs: null });
   useMapStore.setState({ selectedVehicleId: null, selectedWarehouseId: null, selectedRouteId: null,
-    selectedOrderId: null, realtimePositions: {} });
+    rutaSeleccionada: null, rutasDelPedido: [], selectedOrderId: null, realtimePositions: {} });
   for (const key of ['estado-operacion', 'pedidos', 'escenario']) client.removeQueries({ queryKey: [key] });
   client.setQueryData(['escenario-activa'], null);
 }

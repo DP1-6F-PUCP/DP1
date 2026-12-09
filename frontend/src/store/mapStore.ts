@@ -23,10 +23,28 @@ export interface MapLayersState {
   warehouses: boolean;
 }
 
+/** Ruta elegida en la pestaña Rutas o en el mapa: lo que el mapa necesita para resaltarla. */
+export interface RutaSeleccionada {
+  id: string;
+  /** vehiculoId de la ruta (id o código de la unidad). */
+  vehicleId: string;
+  /** Pedidos en orden de entrega (los pines se numeran con este orden). */
+  orderIds: string[];
+  /** Camino completo de la ruta (RutaDTO.geometria). */
+  path: Point[];
+  /** Ya terminada o reemplazada: se dibuja punteada (camino ya recorrido). */
+  terminada?: boolean;
+}
+
 interface MapState {
   selectedVehicleId: string | null;
   selectedWarehouseId: string | null;
   selectedRouteId: string | null;
+  /** Datos de la ruta elegida (null si no hay); selectedRouteId es su id. */
+  rutaSeleccionada: RutaSeleccionada | null;
+  /** Todas las rutas que siguen los productos del pedido elegido (también las ya recorridas,
+   * p. ej. antes de un trasvase); las calcula el panel, que guarda las rutas vistas. */
+  rutasDelPedido: RutaSeleccionada[];
   selectedOrderId: string | null;
   /** Pedido desde el que se fue a su vehículo (botón de vehículo en Pedidos o en la ficha): la
    * tarjeta del vehículo lo resalta. Se borra al seleccionar otro vehículo. */
@@ -62,6 +80,9 @@ interface MapState {
   irAVehiculoDePedido: (vehicleId: string, orderId: string) => void;
   setSelectedWarehouseId: (id: string | null) => void;
   setSelectedRouteId: (id: string | null) => void;
+  /** Elige una ruta (panel o mapa): la resalta en el mapa y la abre en la pestaña Rutas. */
+  seleccionarRuta: (ruta: RutaSeleccionada | null) => void;
+  setRutasDelPedido: (rutas: RutaSeleccionada[]) => void;
   setSelectedOrderId: (id: string | null) => void;
   toggleLayer: (layer: keyof MapLayersState) => void;
   setLayer: (layer: keyof MapLayersState, active: boolean) => void;
@@ -81,6 +102,8 @@ export const useMapStore = create<MapState>((set) => ({
   selectedVehicleId: null,
   selectedWarehouseId: null,
   selectedRouteId: null,
+  rutaSeleccionada: null,
+  rutasDelPedido: [],
   selectedOrderId: null,
   pedidoOrigenId: null,
   activeLayers: {
@@ -146,27 +169,52 @@ export const useMapStore = create<MapState>((set) => ({
       selectedVehicleId: id,
       selectedWarehouseId: id ? null : state.selectedWarehouseId,
       selectedOrderId: id ? null : state.selectedOrderId,
+      selectedRouteId: id ? null : state.selectedRouteId,
+      rutaSeleccionada: id ? null : state.rutaSeleccionada,
       pedidoOrigenId: id === state.selectedVehicleId ? state.pedidoOrigenId : null,
     })),
 
   irAVehiculoDePedido: (vehicleId, orderId) =>
-    set({ selectedVehicleId: vehicleId, selectedWarehouseId: null, selectedOrderId: null, pedidoOrigenId: orderId }),
+    set({ selectedVehicleId: vehicleId, selectedWarehouseId: null, selectedOrderId: null, selectedRouteId: null,
+      rutaSeleccionada: null, pedidoOrigenId: orderId }),
 
   setSelectedWarehouseId: (id) =>
     set((state) => ({
       selectedWarehouseId: id,
       selectedVehicleId: id ? null : state.selectedVehicleId,
       selectedOrderId: id ? null : state.selectedOrderId,
+      selectedRouteId: id ? null : state.selectedRouteId,
+      rutaSeleccionada: id ? null : state.rutaSeleccionada,
     })),
 
   setSelectedOrderId: (id) =>
-    set((state) => ({
-      selectedOrderId: id,
-      selectedVehicleId: id ? null : state.selectedVehicleId,
-      selectedWarehouseId: id ? null : state.selectedWarehouseId,
-    })),
+    set((state) => {
+      const sigueRuta = !id || (state.rutaSeleccionada?.orderIds.includes(id) ?? false);
+      return {
+        selectedOrderId: id,
+        selectedVehicleId: id ? null : state.selectedVehicleId,
+        selectedWarehouseId: id ? null : state.selectedWarehouseId,
+        selectedRouteId: sigueRuta ? state.selectedRouteId : null,
+        rutaSeleccionada: sigueRuta ? state.rutaSeleccionada : null,
+      };
+    }),
 
-  setSelectedRouteId: (id) => set({ selectedRouteId: id }),
+  setSelectedRouteId: (id) =>
+    set((state) => (id === state.selectedRouteId ? state : { selectedRouteId: id, rutaSeleccionada: id ? state.rutaSeleccionada : null })),
+
+  setRutasDelPedido: (rutas) => set({ rutasDelPedido: rutas }),
+
+  seleccionarRuta: (ruta) =>
+    set((state) => ({
+      selectedRouteId: ruta?.id ?? null,
+      rutaSeleccionada: ruta,
+      selectedVehicleId: ruta ? null : state.selectedVehicleId,
+      selectedWarehouseId: ruta ? null : state.selectedWarehouseId,
+      // El pedido elegido se conserva si es de la ruta (se ve su ficha dentro de ella).
+      selectedOrderId: ruta && state.selectedOrderId && !ruta.orderIds.includes(state.selectedOrderId)
+        ? null
+        : state.selectedOrderId,
+    })),
 
   toggleLayer: (layer) =>
     set((state) => ({

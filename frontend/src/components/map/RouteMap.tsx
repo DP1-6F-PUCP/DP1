@@ -46,6 +46,9 @@ export const RouteMap: React.FC<RouteMapProps> = ({
   const selectedVehicleId = useMapStore((s) => s.selectedVehicleId);
   const selectedWarehouseId = useMapStore((s) => s.selectedWarehouseId);
   const selectedOrderId = useMapStore((s) => s.selectedOrderId);
+  const rutaSeleccionada = useMapStore((s) => s.rutaSeleccionada);
+  const rutasDelPedido = useMapStore((s) => s.rutasDelPedido);
+  const seleccionarRuta = useMapStore((s) => s.seleccionarRuta);
   const activeLayers = useMapStore((s) => s.activeLayers);
   const filtros = useMapStore((s) => s.filtros);
 
@@ -103,6 +106,14 @@ export const RouteMap: React.FC<RouteMapProps> = ({
     }
   };
 
+  // Clic en la línea de un vehículo: elige su ruta en curso (la pestaña Rutas la abre).
+  const handleRouteClick = (routeId: string) => {
+    const ruta = routes.find((r) => r.id === routeId);
+    if (!ruta) return;
+    if (rutaSeleccionada?.id === routeId) { seleccionarRuta(null); return; }
+    seleccionarRuta({ id: ruta.id, vehicleId: ruta.vehicleId, orderIds: ruta.orderIds, path: ruta.waypoints });
+  };
+
   const handleOrderClick = (order: Order | null) => {
     if (order) {
       setSelectedOrderId(order.id);
@@ -124,6 +135,9 @@ export const RouteMap: React.FC<RouteMapProps> = ({
         selectedVehicleId={selectedVehicleId}
         selectedWarehouseId={selectedWarehouseId}
         selectedOrderId={selectedOrderId}
+        rutaSeleccionada={rutaSeleccionada}
+        rutasDelPedido={rutasDelPedido}
+        onSelectRoute={handleRouteClick}
         onSelectVehicle={handleVehicleClick}
         onSelectWarehouse={handleWarehouseClick}
         onSelectOrder={handleOrderClick}

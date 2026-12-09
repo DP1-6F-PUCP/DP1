@@ -13,16 +13,20 @@ import {
   Warehouse as WarehouseIcon,
   Package,
   MapPin,
+  Minus,
   MinusCircle,
+  Plus,
   X,
   Coffee,
   Timer,
   Navigation,
   Box,
   PackageCheck,
+  Route as RouteIcon,
 } from 'lucide-react';
 import { pedidosEnServicio } from '../utils/estadoPedidos';
-import { BotonVer, ListaFlota, ListaPedidos } from './ListasPanel';
+import { BotonVer, ListaFlota, ListaRutas } from './ListasPanel';
+import { useRutasVistas, type RutaVista } from '../utils/rutasVistas';
 import { useEstadoVisual } from '../engine/useEstadoVisual';
 import { useEscenario } from '../features/escenario/hooks/useEscenario';
 import { useMapStore } from '../store/mapStore';
@@ -30,7 +34,7 @@ import { useVehicles } from '../features/vehiculos/hooks/useVehicles';
 import { BreakdownType } from '../types';
 import { BreakdownModal } from './BreakdownModal';
 import { useAveriasProgramadasStore } from '../store/averiasProgramadasStore';
-import { averiable } from '../features/flota/flotaUtils';
+import { averiable, tiemposFlota } from '../features/flota/flotaUtils';
 import { useHistorialAverias } from '../features/flota/historialAverias';
 import {
    getVehicleSemaforoStatus,
@@ -55,6 +59,12 @@ import {
   formatMinutoSimulado,
   parseBackendSimulatedTime,
 } from '../utils/backendTime';
+
+/** Nodo "x,y" de RutaDTO.geometria. */
+const parseNodoRuta = (nodo: string) => {
+  const [x, y] = nodo.split(',').map(Number);
+  return { x, y };
+};
 
 function manhattanDist(ax: number, ay: number, bx: number, by: number): number {
   return Math.abs(ax - bx) + Math.abs(ay - by);
@@ -124,6 +134,54 @@ const StaticSection: React.FC<{
   </section>
 );
 
+const VENTANA_MIN_H = 1;
+const VENTANA_MAX_H = 72;
+const BOTON_VENTANA = 'rounded-md border border-slate-700 p-0.5 text-slate-300 hover:border-slate-500 hover:text-white disabled:opacity-30 disabled:hover:border-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400';
+
+/**
+ * Ventana 'x' en horas de "por salir" y "entregados" de los almacenes (rúbrica E21/E22): se escribe
+ * o se sube/baja de una en una. Un valor no válido mientras se escribe no cambia la ventana.
+ */
+const VentanaHoras: React.FC<{ horas: number; onCambio: (h: number) => void }> = ({ horas, onCambio }) => {
+  const [texto, setTexto] = useState(String(horas));
+  useEffect(() => { setTexto(String(horas)); }, [horas]);
+  const fijar = (h: number) => onCambio(Math.min(VENTANA_MAX_H, Math.max(VENTANA_MIN_H, Math.round(h))));
+  return (
+    <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
+      <Clock className="h-3 w-3 text-slate-500" aria-hidden />
+      <span>Envíos por salir y entregados en</span>
+      <span className="ml-auto flex items-center gap-1" role="group" aria-label="Ventana en horas">
+        <button type="button" className={BOTON_VENTANA} onClick={() => fijar(horas - 1)} disabled={horas <= VENTANA_MIN_H}
+          title="Una hora menos" aria-label="Una hora menos">
+          <Minus className="h-3 w-3" aria-hidden />
+        </button>
+        <input
+          type="number"
+          inputMode="numeric"
+          min={VENTANA_MIN_H}
+          max={VENTANA_MAX_H}
+          step={1}
+          value={texto}
+          onChange={(e) => {
+            setTexto(e.target.value);
+            const h = Number(e.target.value);
+            if (e.target.value.trim() !== '' && Number.isInteger(h) && h >= VENTANA_MIN_H && h <= VENTANA_MAX_H) onCambio(h);
+          }}
+          onBlur={() => setTexto(String(horas))}
+          aria-label="Horas de la ventana"
+          title={`Entre ${VENTANA_MIN_H} y ${VENTANA_MAX_H} h`}
+          className="w-10 rounded-md border border-slate-700 bg-slate-950/60 px-1 py-0.5 text-center font-mono-code text-[11px] text-slate-100 outline-none focus:border-cyan-500 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        />
+        <button type="button" className={BOTON_VENTANA} onClick={() => fijar(horas + 1)} disabled={horas >= VENTANA_MAX_H}
+          title="Una hora más" aria-label="Una hora más">
+          <Plus className="h-3 w-3" aria-hidden />
+        </button>
+        <span>h</span>
+      </span>
+    </div>
+  );
+};
+
 /**
  * Carga a bordo con el semáforo de capacidad (mismo color que el ícono del vehículo en el mapa:
  * verde libre, ámbar media, rojo lleno; ver SEMAFORO_CARGA).
@@ -167,8 +225,20 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
   const setSelectedOrderId = useMapStore((s) => s.setSelectedOrderId);
   const pedidoOrigenId = useMapStore((s) => s.pedidoOrigenId);
   const irAVehiculoDePedido = useMapStore((s) => s.irAVehiculoDePedido);
+  const selectedRouteId = useMapStore((s) => s.selectedRouteId);
+  const seleccionarRuta = useMapStore((s) => s.seleccionarRuta);
   // Pedidos en servicio (su vehículo ya llegó): no pueden vencer; mismo criterio que Pedidos.
   const enServicio = useMemo(() => pedidosEnServicio(orders, vehicles), [orders, vehicles]);
+  // Rutas para la pestaña Rutas: las del lote visible más las finalizadas que ya se vieron (el
+  // backend deja de enviarlas). El panel sigue montado al cambiar de página durante la operación.
+  const rutasVistas = useRutasVistas(estadoRaw?.rutas, estadoRaw?.idEjecucion ?? ejecucion?.idEjecucion);
+  // Sentido, minutos a destino/origen y horas de salida/llegada para filtrar y ordenar la lista de flota.
+  const tiempos = useMemo(
+    () => tiemposFlota(vehicles, orders, warehouses, estadoRaw?.rutas, enServicio, marcaVisibleMs),
+    [vehicles, orders, warehouses, estadoRaw?.rutas, enServicio, marcaVisibleMs],
+  );
+  // Ventana 'x' (h) de "por salir" y "entregados" de los almacenes (rúbrica E21/E22): 4 h por defecto.
+  const [ventanaHoras, setVentanaHoras] = useState(WAREHOUSE_WINDOW_HOURS);
   // Semáforo de vehículos por plazo: misma escala que los pedidos (Configuración → Semáforos):
   // ámbar = en riesgo, rojo = vencido.
   const umbrales = useUmbrales();
@@ -255,6 +325,68 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
     llevarALaVista(() => orderCardRefs.current.get(selectedOrderId));
   }, [selectedOrderId, isCollapsed, onToggleCollapse, llevarALaVista]);
 
+  // Ruta ya recorrida, al instante del mapa (mismo criterio que la pestaña Rutas): reemplazada, o
+  // sin pedidos pendientes que sigan siendo suyos. El estado del backend no basta: marca FINALIZADA
+  // al empezar la última entrega, antes de que el mapa la muestre.
+  const rutaRecorrida = useCallback((ruta: RutaVista) => {
+    if (ruta.estado === 'REEMPLAZADA') return true;
+    if (ruta.estado === 'PLANIFICADA') return false;
+    const v = vehicles.find((item) => item.id === ruta.vehiculoId || item.code === ruta.vehiculoId);
+    const propios = [ruta.vehiculoId, v?.id, v?.code];
+    return !ruta.secuenciaEntrega.some((id) => {
+      const o = orders.find((item) => item.id === id);
+      return o !== undefined && o.status !== 'delivered' && (!o.assignedVehicleId || propios.includes(o.assignedVehicleId));
+    });
+  }, [orders, vehicles]);
+
+  // Lo que el mapa necesita para resaltar una ruta. Su geometría es el tramo que le falta (la
+  // memoria guarda el más largo visto); si no alcanza, se arma desde la salida por sus paradas.
+  const aRutaSeleccionada = useCallback((ruta: RutaVista) => {
+    let path = ruta.geometria.map(parseNodoRuta);
+    if (path.length < 2) {
+      const paradas = ruta.secuenciaEntrega
+        .map((id) => orders.find((o) => o.id === id)?.destination)
+        .filter((p): p is { x: number; y: number } => Boolean(p));
+      const origen = ruta.origenX != null && ruta.origenY != null ? [{ x: ruta.origenX, y: ruta.origenY }] : [];
+      path = [...origen, ...paradas].flatMap((p, i, todos) =>
+        i === 0 ? [p] : [{ x: p.x, y: todos[i - 1].y }, p]); // en L, por las calles
+    }
+    return {
+      id: ruta.idRuta,
+      vehicleId: ruta.vehiculoId,
+      orderIds: ruta.secuenciaEntrega,
+      path,
+      terminada: rutaRecorrida(ruta),
+    };
+  }, [orders, rutaRecorrida]);
+
+  // Envío elegido (aquí, en el mapa o en Pedidos): el mapa resalta TODAS las rutas que siguen sus
+  // productos -- la vigente, las planificadas y las ya recorridas (p. ej. antes de un trasvase o
+  // si se entrega por partes). Se publica solo si cambia, no en cada lote.
+  const firmaRutasPedido = useRef('');
+  useEffect(() => {
+    const rutas = selectedOrderId
+      ? rutasVistas.filter((r) => r.secuenciaEntrega.includes(selectedOrderId)).map(aRutaSeleccionada)
+      : [];
+    const firma = rutas.map((r) => `${r.id}:${r.path.length}:${r.terminada}`).join('|');
+    if (firma === firmaRutasPedido.current) return;
+    firmaRutasPedido.current = firma;
+    useMapStore.getState().setRutasDelPedido(rutas);
+  }, [selectedOrderId, rutasVistas, aRutaSeleccionada]);
+
+  // Ruta elegida en el mapa (clic en su línea): abre la pestaña Rutas, que la despliega y la trae a
+  // la vista, y completa su camino con lo que guarda el panel (el mapa solo tiene el tramo que falta).
+  const previousSelectedRouteId = useRef<string | null>(null);
+  useEffect(() => {
+    const cambio = previousSelectedRouteId.current !== selectedRouteId;
+    previousSelectedRouteId.current = selectedRouteId;
+    if (!selectedRouteId || !cambio) return;
+    setActiveTab('shipments');
+    if (isCollapsed) onToggleCollapse();
+    const ruta = rutasVistas.find((r) => r.idRuta === selectedRouteId);
+    if (ruta) useMapStore.setState({ rutaSeleccionada: aRutaSeleccionada(ruta) });
+  }, [selectedRouteId, isCollapsed, onToggleCollapse, rutasVistas, aRutaSeleccionada]);
+
   const currentSimulationMinute = estadoRaw?.marcaTiempoActual && ejecucion?.fechaInicioSimulada
     ? Math.max(
         0,
@@ -281,7 +413,7 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
   }, [selectedWarehouseId, isCollapsed, onToggleCollapse, llevarALaVista]);
 
   const getWarehouseShipments = (warehouseId: string) =>
-    classifyWarehouseShipments(orders, warehouseId, marcaVisibleMs);
+    classifyWarehouseShipments(orders, warehouseId, marcaVisibleMs, ventanaHoras);
   const formatSimClock = (ms: number | undefined) =>
     ms === undefined ? '--:--' : formatBackendSimulatedTime(ms, false);
 
@@ -347,7 +479,6 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
     ? 'bg-amber-500'
     : 'bg-emerald-500';
 
-  const totalOrders = orders.length + ordersOmitted;
 
 
   const shipmentStatus = {
@@ -434,8 +565,8 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                     : 'bg-slate-800/60 text-slate-400 hover:text-slate-200 hover:bg-slate-800 border border-slate-700/50'
                 }`}
               >
-                <Package className="h-3.5 w-3.5" />
-                <span>Envíos</span>
+                <RouteIcon className="h-3.5 w-3.5" />
+                <span>Rutas</span>
               </button>
               <button
                 type="button"
@@ -451,13 +582,13 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
 
             {/* CUERPO CONTEXTUAL CON SCROLL */}
             <div className="flex-1 overflow-y-auto p-3 space-y-3.5 text-xs bg-[var(--color-sidebar-background)]">
-              {/* PESTAÑA: ENVÍOS */}
+              {/* PESTAÑA: RUTAS (clave 'shipments' por compatibilidad con mapStore.abrirPanel) */}
               {activeTab === 'shipments' ? (
                 <div className="space-y-3 fade-in">
-                  {/* Lista rápida (búsqueda y filtros); el pedido elegido, aquí o en el mapa, se
-                      despliega con su ficha. La tabla completa vive en la página Pedidos. */}
+                  {/* Rutas con sus pedidos en orden de entrega; el pedido elegido, aquí o en el mapa,
+                      abre su ruta y se despliega con su ficha. La tabla completa vive en Pedidos. */}
                   <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-white">Pedidos</h3>
+                    <h3 className="text-sm font-bold text-white">Rutas</h3>
                     <button
                       type="button"
                       onClick={() => navigate(rutaPedidos())}
@@ -468,9 +599,12 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                     </button>
                   </div>
                     <div className="space-y-2.5">
-                      <ListaPedidos orders={orders} total={totalOrders} selectedId={selectedOrderId}
-                        onSelect={(id) => setSelectedOrderId(id)} marcaVisibleMs={marcaVisibleMs} enServicio={enServicio}
-                        renderSeleccionado={(seleccionado) => [seleccionado].map((order) => {
+                      <ListaRutas rutas={rutasVistas} orders={orders} vehicles={vehicles} selectedOrderId={selectedOrderId}
+                        onSelectOrder={(id) => setSelectedOrderId(id)} marcaVisibleMs={marcaVisibleMs} enServicio={enServicio}
+                        onAbrirTabla={() => navigate(rutaPedidos())}
+                        selectedRouteId={selectedRouteId}
+                        onSelectRoute={(ruta) => seleccionarRuta(ruta && aRutaSeleccionada(ruta))}
+                        renderPedidoSeleccionado={(seleccionado) => [seleccionado].map((order) => {
                         const status = shipmentStatus[order.status];
                         const warehouse = warehouses.find((item) => item.id === order.warehouseOriginId) ?? warehouses.find((item) => item.id === 'central') ?? warehouses[0];
                         const entregado = order.status === 'delivered';
@@ -589,7 +723,7 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                   </div>
 
                   <div className="space-y-2.5">
-                    <ListaFlota vehicles={vehicles} selectedId={selectedVehicleId}
+                    <ListaFlota vehicles={vehicles} tiempos={tiempos} selectedId={selectedVehicleId}
                       onSelect={(id) => setSelectedVehicleId(id)}
                       renderSeleccionado={(seleccionado) => [seleccionado].map((v) => {
                         const isSelected = selectedVehicleId === v.id;
@@ -1013,6 +1147,7 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                     icon={<WarehouseIcon className="h-3.5 w-3.5 text-blue-400" />}
                     badge={warehouses.length}
                   >
+                    <VentanaHoras horas={ventanaHoras} onCambio={setVentanaHoras} />
                     <div className="space-y-2.5">
 
                       {warehouses.map((w) => {
@@ -1091,6 +1226,7 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                                 {stock.level === 'high' && pct >= 90 ? 'Lleno' : stock.label}
                               </span>
                             </div>
+
                           </div>
 
                           {/* Envíos del almacén: en tránsito / por salir en x h / entregados en las últimas x h */}
@@ -1127,8 +1263,8 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                               {warehouseInspectorTab !== 'transit' && (
                                 <p className="text-[10px] text-slate-400">
                                   {warehouseInspectorTab === 'upcoming'
-                                    ? `Salen en las próximas ${WAREHOUSE_WINDOW_HOURS} horas (~ estimado, aún sin UT)`
-                                    : `Entregados en las últimas ${WAREHOUSE_WINDOW_HOURS} horas`}
+                                    ? `Salen en las próximas ${ventanaHoras} ${ventanaHoras === 1 ? 'hora' : 'horas'} (~ estimado, aún sin UT)`
+                                    : `Entregados en las últimas ${ventanaHoras} ${ventanaHoras === 1 ? 'hora' : 'horas'}`}
                                 </p>
                               )}
 

@@ -18,7 +18,7 @@ import { vehicleIdsCarryingOrder } from '../../utils/orderRoutes';
 import { fixedDashOffset, routeLineKey } from '../../utils/routeLine';
 import { simulationEngine } from '../../engine/simulationEngine';
 import { useAveriasProgramadasStore } from '../../store/averiasProgramadasStore';
-import { ajustarNodoOrtogonal, useMapStore } from '../../store/mapStore';
+import { ajustarNodoOrtogonal, useMapStore, type RutaSeleccionada } from '../../store/mapStore';
 
 /** Acciones del mapa que usan los controles propios (ControlesMapa). */
 export interface ApiMapa {
@@ -178,6 +178,8 @@ const getVehicleIconMarkup = (vehicle: Vehicle, color: string) => {
   return renderToStaticMarkup(<FaCarSide {...iconProps} />);
 };
 
+const SIN_RUTAS: RutaSeleccionada[] = [];
+
 export interface LeafletManhattanMapProps {
   warehouses?: Warehouse[];
   vehicles?: Vehicle[];
@@ -191,6 +193,12 @@ export interface LeafletManhattanMapProps {
   selectedWarehouseId?: string | null;
   selectedBlockId?: string | null;
   selectedOrderId?: string | null;
+  /** Ruta elegida (pestaña Rutas o clic en su línea): se dibuja completa y sus pines se numeran. */
+  rutaSeleccionada?: RutaSeleccionada | null;
+  /** Rutas que siguen los productos del envío elegido: se dibujan todas (las recorridas, punteadas). */
+  rutasDelPedido?: RutaSeleccionada[];
+  /** Clic sobre la línea de reparto de un vehículo: elige su ruta en curso. */
+  onSelectRoute?: (routeId: string) => void;
   onSelectVehicle?: (vehicle: Vehicle | null) => void;
   onSelectWarehouse?: (warehouse: Warehouse | null) => void;
   onSelectBlock?: (block: BlockedStreet | null) => void;
@@ -225,6 +233,9 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
   selectedWarehouseId = null,
   selectedBlockId = null,
   selectedOrderId = null,
+  rutaSeleccionada = null,
+  rutasDelPedido = SIN_RUTAS,
+  onSelectRoute,
   onSelectVehicle,
   onSelectWarehouse,
   onSelectBlock,
@@ -269,6 +280,13 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
   const [buffering, setBuffering] = useState(true);
   const routeLinesRef = useRef<Map<string, L.Polyline>>(new Map());
   const routeLineKeysRef = useRef<Map<string, string>>(new Map());
+  // Franja invisible y ancha sobre cada línea de reparto: hace clicable una línea de 2-4 px.
+  const routeHitLinesRef = useRef<Map<string, L.Polyline>>(new Map());
+  // Ruta de cada línea (por vehículo), para que el clic elija la vigente aunque cambie entre lotes.
+  const routeIdPorLineaRef = useRef<Map<string, string>>(new Map());
+  const onSelectRouteRef = useRef(onSelectRoute);
+  onSelectRouteRef.current = onSelectRoute;
+  const rutasResaltadasRef = useRef<L.Polyline[]>([]);
   const orderPinsRef = useRef<Map<string, { marker: L.Marker; signature: string }>>(new Map());
   const ordersRef = useRef<Order[]>(orders);
   const selectedOrderIdRef = useRef(selectedOrderId);
@@ -348,6 +366,7 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
       onSelectWarehouse?.(null);
       onSelectBlock?.(null);
       onSelectOrder?.(null);
+      useMapStore.getState().seleccionarRuta(null);
     });
 
     map.on('mousemove', (e: L.LeafletMouseEvent) => {
@@ -721,7 +740,9 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
       if (order.status === 'delivered') return;
       pinesVigentes.add(order.id);
       const isSelected = selectedOrderId === order.id;
-      const signature = JSON.stringify([order.status, isSelected, order.destination.x, order.destination.y, order.clientId]);
+      // Parada de la ruta elegida: número de orden de entrega sobre el pin.
+      const parada = rutaSeleccionada ? rutaSeleccionada.orderIds.indexOf(order.id) + 1 : 0;
+      const signature = JSON.stringify([order.status, isSelected, parada, order.destination.x, order.destination.y, order.clientId]);
 
       let pin = orderPinsRef.current.get(order.id);
       if (pin && !group.hasLayer(pin.marker)) pin = undefined;
@@ -749,17 +770,22 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
               ${pinMarkup}
             </div>
           </div>`
-        : `<div style="width: 28px; height: 28px; cursor: pointer; display: flex; align-items: center; justify-content: center; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.4));
+        : `<div style="position: relative; width: 28px; height: 28px; cursor: pointer; display: flex; align-items: center; justify-content: center; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.4));
               transform: scale(var(--escala-pin, 1)); transform-origin: 14px 28px;">
             ${pinMarkup}
           </div>`;
+      const badge = parada > 0
+        ? `<div style="position: absolute; top: -6px; right: -6px; z-index: 3; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px;
+              background: #22d3ee; color: #082f49; font: 700 10px/16px ui-monospace, monospace; text-align: center; box-shadow: 0 0 0 2px #082f49;">${parada}</div>`
+        : '';
+      const htmlConParada = badge ? html.replace(/<\/div>\s*$/, `${badge}</div>`) : html;
       const icon = L.divIcon({
         className: 'order-destination-marker',
-        html,
+        html: htmlConParada,
         iconSize: isSelected ? [44, 48] : [28, 28],
         iconAnchor: isSelected ? [22, 40] : [14, 28],
       });
-      const zIndexOffset = isSelected ? 3000 : 100;
+      const zIndexOffset = isSelected ? 3000 : parada > 0 ? 2000 : 100;
 
       let marker = pin?.marker;
       if (marker) {
@@ -799,7 +825,7 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
       group.removeLayer(pin.marker);
       orderPinsRef.current.delete(id);
     }
-  }, [orders, showOrders, selectedOrderId, cityWidth, cityHeight]);
+  }, [orders, showOrders, selectedOrderId, rutaSeleccionada, cityWidth, cityHeight]);
 
   // 4. Render projected routes for every vehicle
   //
@@ -823,6 +849,10 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
         group.removeLayer(line);
         routeLinesRef.current.delete(id);
         routeLineKeysRef.current.delete(id);
+        const hit = routeHitLinesRef.current.get(id);
+        if (hit) group.removeLayer(hit);
+        routeHitLinesRef.current.delete(id);
+        routeIdPorLineaRef.current.delete(id);
       }
     };
 
@@ -854,7 +884,8 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
       ));
       if (isReturning || (vehicle.status !== 'en_route' && !carriesSelectedOrder)) return;
 
-      const isSelected = selectedVehicleId === vehicle.id || carriesSelectedOrder;
+      const esRutaElegida = Boolean(rutaSeleccionada && activeRoute && activeRoute.id === rutaSeleccionada.id);
+      const isSelected = selectedVehicleId === vehicle.id || carriesSelectedOrder || esRutaElegida;
       const geometry = deliveryPath.length > 1 ? deliveryPath : [];
       const fallbackDestination = vehicle.destination;
       const routePath = geometry.length > 1
@@ -900,11 +931,58 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
       }
       routeLineKeysRef.current.set(vehicle.id, key);
       lineasVigentes.add(vehicle.id);
-      if (carriesSelectedOrder) routeLine.bringToFront();
+      if (carriesSelectedOrder || esRutaElegida) routeLine.bringToFront();
+
+      // Clic en la línea: elige la ruta en curso del vehículo (y la abre en la pestaña Rutas).
+      if (activeRoute) routeIdPorLineaRef.current.set(vehicle.id, activeRoute.id);
+      else routeIdPorLineaRef.current.delete(vehicle.id);
+      let hit = routeHitLinesRef.current.get(vehicle.id);
+      if (!hit || !group.hasLayer(hit)) {
+        const vehicleId = vehicle.id;
+        const codigo = vehicle.code;
+        hit = L.polyline(latLngs, { color: '#000', opacity: 0, weight: 14, interactive: true, bubblingMouseEvents: false }).addTo(group);
+        hit.on('click', (e: L.LeafletMouseEvent) => {
+          L.DomEvent.stopPropagation(e);
+          const routeId = routeIdPorLineaRef.current.get(vehicleId);
+          if (routeId) onSelectRouteRef.current?.(routeId);
+        });
+        // Contenido leído al abrir: el efecto corre en cada cambio de nodo y no debe rehacerlo.
+        hit.bindTooltip(() => (routeIdPorLineaRef.current.has(vehicleId)
+          ? `Ruta de <strong>${codigo}</strong> · clic para seguir sus pedidos`
+          : `<strong>${codigo}</strong>`), { sticky: true, opacity: 0.95 });
+        routeHitLinesRef.current.set(vehicle.id, hit);
+      }
+      hit.setLatLngs(latLngs);
     });
 
     retirarLineasNoVigentes();
-  }, [showProjectedRoutes, vehicles, routes, orders, selectedVehicleId, selectedOrderId, cityWidth, cityHeight]);
+  }, [showProjectedRoutes, vehicles, routes, orders, selectedVehicleId, selectedOrderId, rutaSeleccionada, cityWidth, cityHeight]);
+
+  // 4b. Rutas resaltadas completas, como franjas anchas bajo las líneas: la ruta elegida y todas las
+  // que siguen los productos del envío elegido (las ya recorridas o reemplazadas, punteadas).
+  useEffect(() => {
+    const group = routesLayerGroupRef.current;
+    rutasResaltadasRef.current.forEach((franja) => group.removeLayer(franja));
+    rutasResaltadasRef.current = [];
+    const rutas = new Map<string, RutaSeleccionada>();
+    rutasDelPedido.forEach((r) => rutas.set(r.id, r));
+    if (rutaSeleccionada) rutas.set(rutaSeleccionada.id, rutaSeleccionada);
+    for (const ruta of rutas.values()) {
+      const path = normalizeManhattanPath(ruta.path);
+      if (path.length < 2) continue;
+      const franja = L.polyline(path.map((p) => [p.y, p.x] as [number, number]), {
+        color: '#22d3ee',
+        weight: 7,
+        opacity: ruta.terminada ? 0.3 : 0.4,
+        dashArray: ruta.terminada ? '2, 10' : undefined,
+        lineCap: 'round',
+        lineJoin: 'round',
+        interactive: false,
+      }).addTo(group);
+      franja.bringToBack();
+      rutasResaltadasRef.current.push(franja);
+    }
+  }, [rutaSeleccionada, rutasDelPedido]);
 
   // 5. Render Warehouses (tooltip on hover, left inspector popup on click)
   //

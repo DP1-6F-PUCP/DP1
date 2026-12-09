@@ -197,3 +197,74 @@ export function averiable(
   }
   return { ok: true, motivo: `Salió hace ${duracionCorta(desde)} · se puede averiar durante ${duracionCorta(VENTANA_AVERIA_MS - desde)} más` };
 }
+
+/* ───────────── Tiempos de cada vehículo para el panel lateral (rúbrica E06/E07, E13-E15) ───────────── */
+
+/** Sentido del viaje: va al cliente (salida del almacén) o vuelve a un almacén (llegada). */
+export type SentidoViaje = 'ida' | 'vuelta';
+
+export interface TiemposVehiculo {
+  /** Null si no está viajando (en el almacén, averiado, en mantenimiento). */
+  sentido: SentidoViaje | null;
+  /** Minutos a su destino inmediato (parada pendiente o almacén al que vuelve). Solo si viaja. */
+  minDestino?: number;
+  /** Minutos al almacén de donde salió. Solo si viaja. */
+  minOrigen?: number;
+  /** Salida del almacén de su viaje actual (ms simulados). */
+  salidaMs?: number;
+  /** Llegada estimada a su destino inmediato (ms simulados). */
+  llegadaMs?: number;
+}
+
+export const RANGOS_MINUTOS = [
+  { clave: '0-15', label: '0–15′', min: 0, max: 15 },
+  { clave: '15-30', label: '15–30′', min: 15, max: 30 },
+  { clave: '30-60', label: '30–60′', min: 30, max: 60 },
+  { clave: '60+', label: '60+′', min: 60, max: Infinity },
+] as const;
+export type RangoMinutos = (typeof RANGOS_MINUTOS)[number]['clave'];
+
+export const rangoMinutosDe = (min: number | undefined): RangoMinutos | null =>
+  min === undefined ? null : RANGOS_MINUTOS.find((r) => min >= r.min && min < r.max)?.clave ?? null;
+
+/**
+ * Sentido, minutos a destino/origen y horas de salida/llegada de cada vehículo al instante visible.
+ * Mismos criterios que la tabla de Flota (resumenRuta, ultimasSalidas, salidaAlmacenVisible).
+ */
+export function tiemposFlota(
+  vehicles: Vehicle[],
+  orders: Order[],
+  warehouses: Array<{ id: string; coords: { x: number; y: number } }>,
+  rutas: RutaDTO[] | undefined,
+  enServicio: Set<string>,
+  ahoraMs: number | null,
+): Map<string, TiemposVehiculo> {
+  const porVehiculo = pedidosPorVehiculo(orders, vehicles);
+  const salidas = ultimasSalidas(rutas, porVehiculo, ahoraMs);
+  const central = warehouses.find((w) => w.id === 'central') ?? warehouses[0];
+  const out = new Map<string, TiemposVehiculo>();
+  for (const v of vehicles) {
+    const e = estadoFlota(v);
+    const ruta = resumenRuta(v, porVehiculo.get(v.id) ?? [], enServicio);
+    const viaja = e !== 'disponible' && e !== 'averiado' && e !== 'mantenimiento';
+    const sentido: SentidoViaje | null = !viaja
+      ? null
+      : e === 'almacen' || v.returningVisible ? 'vuelta' : ruta.aBordo.length > 0 ? 'ida' : null;
+    const origenPedido = ruta.aBordo[0]?.warehouseOriginId;
+    const origen = (warehouses.find((w) => w.id === v.homeWarehouseId)
+      ?? warehouses.find((w) => w.id === origenPedido) ?? central)?.coords;
+    const minDestino = sentido && ruta.kmDestino !== undefined ? minutosA(ruta.kmDestino, v.speed) : undefined;
+    const minOrigen = sentido && origen ? minutosA(manhattan(v.position, origen), v.speed) : undefined;
+    const salidaMs = e === 'disponible'
+      ? undefined
+      : v.warehouseDepartures?.length ? salidaAlmacenVisible(v, ahoraMs) : salidas.get(v.id);
+    out.set(v.id, {
+      sentido,
+      minDestino,
+      minOrigen,
+      salidaMs,
+      llegadaMs: minDestino !== undefined && ahoraMs != null ? ahoraMs + minDestino * 60_000 : undefined,
+    });
+  }
+  return out;
+}

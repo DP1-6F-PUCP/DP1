@@ -3,8 +3,6 @@ import type { Order } from '../types/order';
 /** Ventana fija (h) de "por salir" y "entregados" en la card de cada almacén (rúbrica E21/E22). */
 export const WAREHOUSE_WINDOW_HOURS = 4;
 
-const WINDOW_MS = WAREHOUSE_WINDOW_HOURS * 3600000;
-
 export interface WarehouseShipments {
   transit: Order[];
   upcoming: Order[];
@@ -40,8 +38,11 @@ export const upcomingDepartureMs = (order: Order) => order.departureSimMs ?? ord
 export function classifyWarehouseShipments(
   orders: Order[],
   warehouseId: string,
-  nowSimMs: number | null
+  nowSimMs: number | null,
+  /** Ventana (h) de "por salir" y "entregados"; la elige el usuario en el panel (4 por defecto). */
+  hours = WAREHOUSE_WINDOW_HOURS
 ): WarehouseShipments {
+  const windowMs = hours * 3600000;
   if (nowSimMs === null) return { transit: [], upcoming: [], delivered: [] };
   const isDeliveredByNow = (order: Order) => isDeliveredBy(order, nowSimMs);
   const hasLeftByNow = (order: Order) =>
@@ -59,12 +60,12 @@ export function classifyWarehouseShipments(
           !isDeliveredByNow(order) &&
           !hasLeftByNow(order) &&
           departure !== undefined &&
-          departure <= nowSimMs + WINDOW_MS
+          departure <= nowSimMs + windowMs
         );
       })
       .sort((a, b) => (upcomingDepartureMs(a) ?? 0) - (upcomingDepartureMs(b) ?? 0)),
     delivered: fromWarehouse
-      .filter((order) => isDeliveredRecently(order, nowSimMs))
+      .filter((order) => isDeliveredRecently(order, nowSimMs, hours))
       .sort((a, b) => (b.deliveredSimMs ?? 0) - (a.deliveredSimMs ?? 0)),
   };
 }
