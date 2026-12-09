@@ -31,6 +31,7 @@ import { BreakdownType } from '../types';
 import { BreakdownModal } from './BreakdownModal';
 import { useAveriasProgramadasStore } from '../store/averiasProgramadasStore';
 import { averiable } from '../features/flota/flotaUtils';
+import { useHistorialAverias } from '../features/flota/historialAverias';
 import {
    getVehicleSemaforoStatus,
   getBreakdownLevelConfig,
@@ -182,6 +183,9 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
   const navigate = useNavigate();
 
   const [activeTab, setActiveTab] = useState<'operation' | 'fleet' | 'shipments'>('operation');
+  const consultarLugarAveria = !isCollapsed && activeTab === 'fleet'
+    && vehicles.some((v) => v.id === selectedVehicleId && v.status === 'broken');
+  const historialAverias = useHistorialAverias(consultarLugarAveria);
   const [expandedVehicleId, setExpandedVehicleId] = useState<string | null>(null);
   const [warehouseInspectorTab, setWarehouseInspectorTab] = useState<'transit' | 'upcoming' | 'delivered'>('transit');
   const [expandedWarehouseId, setExpandedWarehouseId] = useState<string | null>(null);
@@ -591,6 +595,10 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                         const isSelected = selectedVehicleId === v.id;
                         const isBroken = v.status === 'broken';
                         const breakdownCfg = isBroken ? getBreakdownLevelConfig(v.breakdownType) : null;
+                        const averia = isBroken && v.breakdownStartMs !== undefined
+                          ? historialAverias.find((r) => r.vehiculoId === v.id && r.instanteMs === v.breakdownStartMs)
+                          : undefined;
+                        const ubicacion = averia ?? v.position;
                         const typeMeta = VEHICLE_TYPE_META[v.type];
                         const centralWarehouse = warehouses.find(
                           (w) => w.id === 'central' || w.name.toLowerCase().includes('central')
@@ -746,12 +754,27 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                                     : 'border-rose-500/40 bg-rose-950/35 text-rose-100'
                                 }`}
                               >
-                                <div className="flex items-center justify-between font-bold">
-                                  <span>{breakdownCfg ? breakdownCfg.label : 'Avería activa'}</span>
-                                  <span className="font-mono-code">
-                                    ({Math.round(v.position.x)}, {Math.round(v.position.y)})
-                                  </span>
-                                </div>
+                                <p className="font-bold">{breakdownCfg ? breakdownCfg.label : 'Avería activa'}</p>
+                                <dl className="grid grid-cols-2 gap-2 py-1">
+                                  <div>
+                                    <dt className="opacity-80">{averia ? 'Lugar de la avería' : 'Posición actual'}</dt>
+                                    <dd className="font-mono-code font-semibold">
+                                      ({Math.round(ubicacion.x)}, {Math.round(ubicacion.y)})
+                                    </dd>
+                                  </div>
+                                  <div>
+                                    <dt className="opacity-80">Ocurrió el</dt>
+                                    <dd className="font-mono-code font-semibold">
+                                      {formatFechaHoraCorta(v.breakdownStartMs)}
+                                    </dd>
+                                  </div>
+                                  <div className="col-span-2">
+                                    <dt className="opacity-80">Reincorporación estimada</dt>
+                                    <dd className="font-mono-code font-semibold">
+                                      {formatFechaHoraCorta(v.breakdownEndMs)}
+                                    </dd>
+                                  </div>
+                                </dl>
                                 <p className="opacity-90">
                                   {breakdownCfg ? breakdownCfg.unavailableText : 'Unidad fuera de servicio temporalmente'}
                                 </p>

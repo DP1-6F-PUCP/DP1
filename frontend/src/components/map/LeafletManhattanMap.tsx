@@ -1043,9 +1043,8 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
 
       // El color del círculo comunica la carga disponible; la selección se mantiene con el aro
       // exterior y los estados operativos con sus acentos para no ocultar esta información.
-      const breakdownType = v.status === 'broken' ? v.breakdownType : undefined;
-      const breakdownBadge = breakdownType ? `!${breakdownType}` : '!';
-      const breakdownColor = BREAKDOWN_COLORS[breakdownType ?? 1];
+      const breakdownType = isBroken ? v.breakdownType : undefined;
+      const breakdownColor = breakdownType ? BREAKDOWN_COLORS[breakdownType] : '#64748b';
       const bubbleFill = v.status === 'broken'
         ? breakdownColor
         : isReturning
@@ -1082,15 +1081,15 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
               </g>
             </g>
 
-            <!-- Distintivo de avería (triángulo de exclamación con !1/!2/!3 y el color de su tipo), esquina superior derecha -->
+            <!-- Distintivo de avería: triángulo con el número del tipo. -->
             ${
               isBroken
-                ? `<g transform="translate(1.5 -15)">
-                     <path d="M6.5 1.6a1.2 1.2 0 0 1 2.1 0l5.1 9.3a1.2 1.2 0 0 1-1.05 1.8H2.45a1.2 1.2 0 0 1-1.05-1.8L6.5 1.6Z"
-                       fill="#ffffff" stroke="${breakdownColor}" stroke-width="1.35" stroke-linejoin="round" />
-                     <text x="7.55" y="9.8" text-anchor="middle" dominant-baseline="middle"
-                       font-family="system-ui, -apple-system, sans-serif" font-size="5.6" font-weight="900"
-                       fill="${breakdownColor}">${breakdownBadge}</text>
+                ? `<g>
+                     <path d="M7 -16 16 0H-2Z" fill="#ffffff" stroke="${breakdownColor}"
+                       stroke-width="1.75" stroke-linejoin="round" />
+                     ${breakdownType ? `<text x="7" y="-5.3" text-anchor="middle" dominant-baseline="central"
+                       font-family="system-ui, sans-serif" font-size="10" font-weight="900"
+                       fill="#0f172a">${breakdownType}</text>` : ''}
                    </g>`
                 : ''
             }

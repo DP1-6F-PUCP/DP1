@@ -26,12 +26,12 @@ export interface RegistroAveria {
 const TIPO: Record<string, BreakdownType> = { TIPO_1: 1, TIPO_2: 2, TIPO_3: 3 };
 
 /** Se vuelve a pedir cada 5 s (≈ un lote) mientras haya ejecución. */
-export function useHistorialAverias(): RegistroAveria[] {
+export function useHistorialAverias(habilitado = true): RegistroAveria[] {
   const id = useScenarioStore((s) => s.ejecucion?.idEjecucion);
   const { data } = useQuery({
     queryKey: ['averias', id],
     queryFn: ({ signal }) => escenariosApi.consultarAverias(signal),
-    enabled: Boolean(id),
+    enabled: habilitado && Boolean(id),
     refetchInterval: 5_000,
     staleTime: 4_000,
   });
