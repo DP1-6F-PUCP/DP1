@@ -50,7 +50,7 @@ export const SeccionPage: React.FC<{ ruta: string }> = ({ ruta }) => {
               {previsto.map((p) => <li key={p}>{p}</li>)}
             </ul>
           )}
-          <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">Mientras tanto, esta información está en el panel de detalle de Operación.</p>
+          <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">Mientras tanto, esta información está en el panel de Operación.</p>
           {enPanel && (
             <button
               type="button"

@@ -105,6 +105,42 @@ function posicionEn(linea: TrajectoryPoint[], t: number): PosicionEnLinea | null
 }
 
 /**
+ * Llegada al destino inmediato que muestra la trayectoria en el instante `t`: si está entregando,
+ * cuándo llegó (inicio de esa pausa); si viaja, la próxima llegada -- empieza a entregar, termina el
+ * regreso o queda inactivo -- si lo recibido ya la alcanza. undefined si no (se estima por distancia).
+ */
+function llegadaEnLinea(linea: TrajectoryPoint[], t: number): number | undefined {
+  let i = -1;
+  while (i + 1 < linea.length && linea[i + 1].t <= t) i++;
+  if (i < 0) return undefined;
+  const a = linea[i];
+  const reparte = (p: TrajectoryPoint) => p.act === 'ENTREGANDO' || p.act === 'TRASVASANDO';
+  if (reparte(a)) {
+    while (i > 0 && reparte(linea[i - 1]) && linea[i - 1].x === a.x && linea[i - 1].y === a.y) i--;
+    return linea[i].t;
+  }
+  if (a.act === 'INACTIVO') return undefined;
+  for (let j = i + 1; j < linea.length; j++) {
+    const p = linea[j];
+    // Fin de una pausa y arranque en el mismo instante: cuenta el último punto.
+    if (linea[j + 1]?.t === p.t) continue;
+    if (reparte(p) || p.act === 'INACTIVO' || (a.ret && !p.ret)) return p.t;
+  }
+  return undefined;
+}
+
+/** Almacén donde estaba el vehículo a la hora de su última salida ocurrida; undefined si su recorrido
+ * recibido no llega hasta entonces (navegador abierto después). */
+function origenEnLinea(linea: TrajectoryPoint[], salidas: number[] | undefined, almacenes: FrameData['warehouses'], t: number): Point | undefined {
+  const previas = (salidas ?? []).filter((ms) => ms <= t);
+  if (previas.length === 0) return undefined;
+  const salida = Math.max(...previas);
+  if (linea.length === 0 || linea[0].t > salida) return undefined;
+  const nodo = posicionEn(linea, salida)?.nodo;
+  return nodo && almacenes.find((w) => w.coords.x === nodo.x && w.coords.y === nodo.y)?.coords;
+}
+
+/**
  * Inserta una esquina temporal cuando una trayectoria contiene un tramo diagonal. El tiempo se
  * reparte según la distancia de cada tramo para que la animación siga la grilla sin cambiar su
  * duración total.
@@ -228,6 +264,8 @@ export class SimulationEngine {
   private cuadros: Cuadro[] = [];
   private estadoVisual: EstadoVisual | null = null;
   private claveVisual = '';
+  /** Última unión de pedidos (ver pedidosHastaAhora): se rehace solo si cambia alguno de sus cuadros. */
+  private unionPedidos: { base: FrameData; ultimo: FrameData; orders: FrameData['orders'] } | null = null;
   private visualListeners = new Set<() => void>();
   private ultimoSimNow: number | null = null;
   private inicioPreparadoMs: number | null = null;
@@ -649,7 +687,7 @@ export class SimulationEngine {
         entregandoEn.set(v.id, e ? e.nodo : v.position);
       }
     }
-    const orders = ordersAtSimulatedTime(base.data.orders, marcaVisibleMs, entregandoEn);
+    const orders = ordersAtSimulatedTime(this.pedidosHastaAhora(base.data), marcaVisibleMs, entregandoEn);
     // `vigente` corresponde al final del lote del servidor, no al reloj visible interpolado.
     const bloqueosVisibles = base.data.estadoRaw && marcaVisibleMs != null
       ? (base.data.estadoRaw.bloqueos ?? []).map((bloqueo, index) => ({ bloqueo, index })).filter(({ bloqueo }) =>
@@ -694,11 +732,38 @@ export class SimulationEngine {
       // Si se detiene a almorzar a mitad del regreso, lo que se ve es el refrigerio (no "regresando"
       // a la vez); retoma el gris de regreso cuando vuelve a moverse hacia el almacén.
       const enRetorno = tramoRetorno && status !== 'on_break' && status !== 'delivering';
-      return { ...v, status, position: e.nodo, returningVisible: enRetorno,
+      const linea = this.lineas.get(v.id) ?? [];
+      let arrivalVisibleMs = simNow == null ? undefined : llegadaEnLinea(linea, simNow);
+      if (status === 'delivering' && arrivalVisibleMs !== undefined && v.activitySince) {
+        // Navegador abierto a mitad de la entrega: su recorrido no trae el inicio, el servidor sí.
+        const desde = parseBackendSimulatedTime(v.activitySince);
+        if (desde < arrivalVisibleMs) arrivalVisibleMs = desde;
+      } else if (arrivalVisibleMs === undefined && tramoRetorno && v.returnPath.length === 0) {
+        arrivalVisibleMs = linea.at(-1)?.t; // termina el regreso al cierre de este tramo
+      }
+      return { ...v, status, position: e.nodo, returningVisible: enRetorno, arrivalVisibleMs,
+        originVisible: simNow == null ? undefined : origenEnLinea(linea, v.warehouseDepartures, base.data.warehouses, simNow),
         currentLoad: tramoRetorno && e.carga != null ? e.carga : v.currentLoad };
     });
     this.estadoVisual = { ...base.data, vehicles, orders, blockedStreets, marcaVisibleMs };
     for (const fn of this.visualListeners) fn();
+  }
+
+  /**
+   * Pedidos del cuadro en pantalla más los que solo traen los cuadros ya recibidos que le siguen. El
+   * servidor incorpora un pedido en el corte POSTERIOR a su ingreso, cuando ya lo despacha: con el
+   * cuadro en pantalla solo, un pedido aparecía recién al salir y nunca se lo veía esperando en el
+   * almacén ("Por salir" siempre en 0). ordersAtSimulatedTime descarta los que aún no ingresan.
+   */
+  private pedidosHastaAhora(base: FrameData): FrameData['orders'] {
+    const ultimo = this.cuadros[this.cuadros.length - 1].data;
+    if (ultimo === base) return base.orders;
+    const previa = this.unionPedidos;
+    if (previa && previa.base === base && previa.ultimo === ultimo) return previa.orders;
+    const enBase = new Set(base.orders.map((pedido) => pedido.id));
+    const orders = [...base.orders, ...ultimo.orders.filter((pedido) => !enBase.has(pedido.id))];
+    this.unionPedidos = { base, ultimo, orders };
+    return orders;
   }
 
   /** Estado que la UI debe mostrar ahora (mismo instante que el mapa). Referencia estable

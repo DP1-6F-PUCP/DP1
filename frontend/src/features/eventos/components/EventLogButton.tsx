@@ -10,6 +10,7 @@ import { useEstadoVisual } from '../../../engine/useEstadoVisual';
 import { useMapStore } from '../../../store/mapStore';
 import type { EventoDTO } from '../../../types/backend';
 import { formatFechaHoraCorta, parseBackendSimulatedTime } from '../../../utils/backendTime';
+import { BOTON_BARRA } from '../../../utils/estilosBarra';
 
 const ICONO_POR_TIPO: Record<string, React.ElementType> = {
   INICIO_SIMULACION: Play,
@@ -142,14 +143,12 @@ export const EventLogButton: React.FC = () => {
     };
   }, [isOpen]);
 
-  // El header del topbar tiene overflow-x-auto, que recorta cualquier hijo absolute: el panel
-  // quedaba "dentro" de la barra con scroll. Por eso se renderiza en un portal con position fixed,
-  // anclado a la posición del botón.
+  // En un portal con position fixed (no lo recorta ningún contenedor), anclado al botón.
   useLayoutEffect(() => {
     if (!isOpen) return;
     const update = () => {
       const r = buttonRef.current?.getBoundingClientRect();
-      if (r) setPos({ top: r.bottom + 8, left: r.left });
+      if (r) setPos({ top: Math.max(12, Math.min(r.top - 40, window.innerHeight * 0.3 - 12)), left: r.right + 16 });
     };
     update();
     window.addEventListener('resize', update);
@@ -230,15 +229,15 @@ export const EventLogButton: React.FC = () => {
         title="Registro de eventos"
         aria-label="Registro de eventos"
         aria-expanded={isOpen}
-        className={`p-1.5 rounded-lg border transition-colors ${isOpen
-          ? 'border-cyan-500/60 bg-cyan-500/10 text-cyan-300'
-          : 'border-slate-700 bg-slate-800 text-slate-300 hover:border-blue-500/40'}`}
+        className={`${BOTON_BARRA} ${isOpen
+          ? 'bg-cyan-500/15 text-cyan-300'
+          : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}
       >
-        <Activity className="h-3.5 w-3.5" />
+        <Activity className="h-5 w-5" aria-hidden />
       </button>
 
       {isOpen && pos && createPortal(
-        // Se abre hacia la DERECHA: el botón vive en el extremo izquierdo de la barra superior. z alto
+        // Se abre hacia la derecha de la barra lateral y siempre cabe entero (mide hasta 70vh). z alto
         // para quedar sobre los paneles de Leaflet (los modales van más arriba).
         <div
           ref={panelRef}

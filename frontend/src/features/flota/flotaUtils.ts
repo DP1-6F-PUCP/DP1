@@ -212,7 +212,7 @@ export interface TiemposVehiculo {
   minOrigen?: number;
   /** Salida del almacén de su viaje actual (ms simulados). */
   salidaMs?: number;
-  /** Llegada estimada a su destino inmediato (ms simulados). */
+  /** Llegada a su destino inmediato (ms simulados): la ya ocurrida si está entregando; si viaja, la prevista. */
   llegadaMs?: number;
 }
 
@@ -241,7 +241,15 @@ export function tiemposFlota(
 ): Map<string, TiemposVehiculo> {
   const porVehiculo = pedidosPorVehiculo(orders, vehicles);
   const salidas = ultimasSalidas(rutas, porVehiculo, ahoraMs);
-  const central = warehouses.find((w) => w.id === 'central') ?? warehouses[0];
+  // Respaldo para los que ya repartieron (navegador abierto después de su salida): el almacén del
+  // último pedido que entregaron. Sin dato no se supone ninguno: antes se tomaba el central.
+  const origenPorEntrega = new Map<string, { almacen: string; salida: number }>();
+  for (const o of orders) {
+    const vid = o.deliveredByVehicleId ?? o.assignedVehicleId;
+    if (!vid || !o.departed || o.departureSimMs === undefined || !o.warehouseOriginId) continue;
+    if (ahoraMs == null || o.departureSimMs > ahoraMs || o.departureSimMs < (origenPorEntrega.get(vid)?.salida ?? -Infinity)) continue;
+    origenPorEntrega.set(vid, { almacen: o.warehouseOriginId, salida: o.departureSimMs });
+  }
   const out = new Map<string, TiemposVehiculo>();
   for (const v of vehicles) {
     const e = estadoFlota(v);
@@ -249,11 +257,17 @@ export function tiemposFlota(
     const viaja = e !== 'disponible' && e !== 'averiado' && e !== 'mantenimiento';
     const sentido: SentidoViaje | null = !viaja
       ? null
-      : e === 'almacen' || v.returningVisible ? 'vuelta' : ruta.aBordo.length > 0 ? 'ida' : null;
+      : e === 'almacen' || v.returningVisible ? 'vuelta'
+        // Entregando: el final de la entrega puede caer en un tramo cuya ruta ya no viene.
+        : ruta.aBordo.length > 0 || e === 'entregando' ? 'ida' : null;
     const origenPedido = ruta.aBordo[0]?.warehouseOriginId;
-    const origen = (warehouses.find((w) => w.id === v.homeWarehouseId)
-      ?? warehouses.find((w) => w.id === origenPedido) ?? central)?.coords;
-    const minDestino = sentido && ruta.kmDestino !== undefined ? minutosA(ruta.kmDestino, v.speed) : undefined;
+    const origen = v.originVisible
+      ?? warehouses.find((w) => w.id === (origenPedido || origenPorEntrega.get(v.id)?.almacen))?.coords;
+    // La del recorrido real manda; si aún no la alcanza, se estima por distancia.
+    const llegadaReal = sentido ? v.arrivalVisibleMs : undefined;
+    const minDestino = !sentido || ahoraMs == null ? undefined
+      : llegadaReal !== undefined ? Math.max(0, Math.round((llegadaReal - ahoraMs) / 60_000))
+        : ruta.kmDestino !== undefined ? minutosA(ruta.kmDestino, v.speed) : undefined;
     const minOrigen = sentido && origen ? minutosA(manhattan(v.position, origen), v.speed) : undefined;
     const salidaMs = e === 'disponible'
       ? undefined
@@ -263,7 +277,7 @@ export function tiemposFlota(
       minDestino,
       minOrigen,
       salidaMs,
-      llegadaMs: minDestino !== undefined && ahoraMs != null ? ahoraMs + minDestino * 60_000 : undefined,
+      llegadaMs: llegadaReal ?? (minDestino !== undefined && ahoraMs != null ? ahoraMs + minDestino * 60_000 : undefined),
     });
   }
   return out;

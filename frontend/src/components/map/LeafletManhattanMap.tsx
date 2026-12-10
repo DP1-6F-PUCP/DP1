@@ -145,7 +145,7 @@ const UNIDADES_POR_CUADRA = EXTENSION_VEHICULO / LADO_MAX_CUADRAS;
  */
 const CUADRAS_AUTO = 1.4;
 const CUADRAS_MOTO = 1.3;
-const CUADRAS_BICI = 1.1;
+const CUADRAS_BICI = 1.22;
 const ESCALA_TIPO: Record<Vehicle['type'], number> = {
   car: (CUADRAS_AUTO * UNIDADES_POR_CUADRA) / TAMANO_GLIFO,
   motorcycle: (CUADRAS_MOTO * UNIDADES_POR_CUADRA) / TAMANO_GLIFO,
@@ -436,33 +436,37 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
     draftBlockLayerGroupRef.current.addTo(map);
     previewSelectionLayerGroupRef.current.addTo(map);
 
-    // Ajuste a la grilla completa, sin animacion (ver opciones del mapa). Un pequeño margen evita
-    // que los marcadores del borde (x=70, y=50) queden cortados a la mitad.
+    // Ajuste a la grilla completa, sin animacion (ver opciones del mapa).
     // Mientras nadie movió la vista, cada cambio de tamaño vuelve a encuadrar la ciudad. Una vez que
     // el usuario acercó, arrastró o centró algo (p. ej. el pedido de los indicadores, que además abre
     // la barra lateral y achica el mapa), el cambio de tamaño conserva el centro: antes el
     // ResizeObserver reencuadraba toda la ciudad y deshacía el centrado.
     let vistaManual = false;
-    // Margen del encuadre según los paneles flotantes visibles (data-panel-mapa: controles a la
-    // izquierda; relojes e indicadores a la derecha): antes era 12 px parejo y el borde este quedaba
-    // bajo los relojes/indicadores y el oeste bajo los controles. Cada panel que tapa el mapa empuja
-    // el lado al que está más cerca; tope del 35 % del ancho para que la ciudad no quede diminuta.
+    // Encuadre: la ciudad siempre ocupa el máximo que permite el contenedor (sus proporciones son
+    // fijas, 70 × 50). Los paneles flotantes (data-panel-mapa) NO la achican: si sobra ancho, solo la
+    // corren hacia el lado libre. Antes se les reservaba hasta el 35 % del ancho y, con el mapa
+    // angosto (p. ej. con Detalle abierto), la ciudad entera encogía y quedaba una franja vacía abajo.
     const margenesEncuadre = (): L.FitBoundsOptions => {
-      const MARGEN = 12;
+      const MARGEN = 4; // lo justo para ver la línea del borde de la ciudad
       let izquierda = MARGEN;
       let derecha = MARGEN;
       const contenedor = mapContainerRef.current;
       if (contenedor) {
         const r = contenedor.getBoundingClientRect();
+        const escala = Math.min((r.width - 2 * MARGEN) / cityWidth, (r.height - 2 * MARGEN) / cityHeight);
+        let sobrante = Math.max(0, r.width - 2 * MARGEN - cityWidth * escala);
+        let tapaIzquierda = 0;
+        let tapaDerecha = 0;
         document.querySelectorAll<HTMLElement>('[data-panel-mapa]').forEach((panel) => {
           const p = panel.getBoundingClientRect();
           if (p.width === 0 || p.right <= r.left || p.left >= r.right || p.bottom <= r.top || p.top >= r.bottom) return;
-          if ((p.left + p.right) / 2 > r.left + r.width / 2) derecha = Math.max(derecha, r.right - p.left + 8);
-          else izquierda = Math.max(izquierda, p.right - r.left + 8);
+          if ((p.left + p.right) / 2 > r.left + r.width / 2) tapaDerecha = Math.max(tapaDerecha, r.right - p.left + 8);
+          else tapaIzquierda = Math.max(tapaIzquierda, p.right - r.left + 8);
         });
-        const tope = r.width * 0.35;
-        izquierda = Math.min(izquierda, tope);
-        derecha = Math.min(derecha, tope);
+        const corrida = Math.min(sobrante, Math.max(0, tapaIzquierda - MARGEN));
+        izquierda += corrida;
+        sobrante -= corrida;
+        derecha += Math.min(sobrante, Math.max(0, tapaDerecha - MARGEN));
       }
       return { paddingTopLeft: L.point(izquierda, MARGEN), paddingBottomRight: L.point(derecha, MARGEN) };
     };

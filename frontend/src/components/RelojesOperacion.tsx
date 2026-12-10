@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronDown, ChevronUp, Clock, GripVertical } from 'lucide-react';
+import { ChevronDown, ChevronUp, Clock, GripVertical, Timer } from 'lucide-react';
 import { simulationEngine } from '../engine/simulationEngine';
 import { useScenarioStore } from '../store/scenarioStore';
 import { formatBackendSimulatedTime24 } from '../utils/backendTime';
@@ -21,25 +21,29 @@ const duracion = (ms: number | null, siempreDias = false): string => {
   return siempreDias || dias > 0 ? `${String(dias).padStart(2, '0')}d ${hm}` : hm;
 };
 
-const Celda: React.FC<{ etiqueta: string; valor: string; color: string }> = ({ etiqueta, valor, color }) => (
-  <div className="min-w-0 rounded-lg bg-slate-950/50 px-2 py-1.5">
-    <div className="text-[11px] font-medium text-slate-300 whitespace-nowrap">{etiqueta}</div>
-    <div className={`font-mono-code text-[13px] font-semibold leading-tight whitespace-nowrap ${color}`}>{valor}</div>
+/** Un reloj por fila: qué reloj es, su fecha y hora, y cuánto va transcurrido. */
+const Fila: React.FC<{ etiqueta: string; nombre: string; hora: string; transcurrido: string; color: string }> = ({ etiqueta, nombre, hora, transcurrido, color }) => (
+  <div className="flex items-center justify-between gap-2 whitespace-nowrap">
+    <span className="w-6 text-[10px] font-medium text-slate-300" title={nombre}>{etiqueta}</span>
+    <span className={`font-mono-code text-[11px] font-semibold ${color}`} title={`Hora ${nombre}`}>{hora}</span>
+    <span className={`flex items-center gap-1 font-mono-code text-[11px] font-semibold ${color}`} title={`Transcurrido ${nombre}`}>
+      <Timer className="h-3 w-3 shrink-0 text-slate-400" aria-label="Transcurrido" />
+      {transcurrido}
+    </span>
   </div>
 );
-
 /**
- * Los cuatro relojes de la operación en un cuadro 2×2 flotante sobre el mapa (antes iban en fila
- * en la barra superior y no se leían bien). Arranca en la esquina superior derecha, se puede
- * colapsar a una píldora con la hora y arrastrar a cualquier parte del mapa; posición y estado se
- * recuerdan en este navegador.
+ * Los relojes de la operación, uno por fila, en un cuadro flotante sobre el mapa (antes iban en fila
+ * en la barra superior y no se leían bien). Empieza colapsado (una píldora con la
+ * hora) en la pila de paneles de la izquierda y se puede arrastrar a cualquier parte del mapa (ver
+ * usePanelFlotante).
  */
 export const RelojesOperacion: React.FC = () => {
   const ejecucion = useScenarioStore((s) => s.ejecucion);
   const playbackStartedAtMs = useScenarioStore((s) => s.playbackStartedAtMs);
   const scenarioStartMs = useScenarioStore((s) => s.scenarioStartMs());
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const panel = usePanelFlotante('paqrap.panel.relojes', { derecha: 12, vertical: 12 }, 'arriba');
+  const panel = usePanelFlotante('relojes');
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -76,7 +80,7 @@ export const RelojesOperacion: React.FC = () => {
       aria-label="Relojes de la operación"
       style={panel.style}
       data-panel-mapa
-      className={`tema-panel absolute z-[1100] ${panel.colapsado ? '' : 'w-[316px]'} rounded-xl border border-[var(--color-sidebar-border)] bg-[var(--color-sidebar-background)]/95 text-slate-100 shadow-xl backdrop-blur-sm select-none`}
+      className={`tema-panel absolute z-[1100] ${panel.colapsado ? '' : 'w-[276px]'} rounded-xl border border-[var(--color-sidebar-border)] bg-[var(--color-sidebar-background)]/95 text-slate-100 shadow-xl backdrop-blur-sm select-none`}
     >
       <div
         {...panel.manejadoresArrastre}
@@ -86,7 +90,7 @@ export const RelojesOperacion: React.FC = () => {
         <GripVertical className="h-4 w-4 shrink-0 text-slate-500" aria-hidden />
         <Clock className="h-4 w-4 shrink-0 text-cyan-400" aria-hidden />
         {panel.colapsado ? (
-          <span className={`font-mono-code text-sm font-semibold ${simulado ? 'text-cyan-300' : 'text-amber-300'}`}>
+          <span className={`font-mono-code text-[11px] font-semibold ${simulado ? 'text-cyan-300' : 'text-amber-300'}`}>
             {simulado ? horaSimCorta : horaReal24(nowMs).slice(-5)}
           </span>
         ) : (
@@ -104,11 +108,9 @@ export const RelojesOperacion: React.FC = () => {
       </div>
 
       {!panel.colapsado && (
-        <div className="grid grid-cols-2 gap-1.5 px-2 pb-2">
-          {simulado && <Celda etiqueta="Hora simulación" valor={horaSim} color="text-cyan-300" />}
-          {simulado && <Celda etiqueta="Transcurrido sim." valor={transcurridoSim} color="text-cyan-300" />}
-          <Celda etiqueta="Hora actual" valor={horaReal24(nowMs)} color="text-amber-300" />
-          <Celda etiqueta="Transcurrido real" valor={transcurridoReal} color="text-amber-300" />
+        <div className="space-y-1 px-2.5 pb-2">
+          {simulado && <Fila etiqueta="Sim." nombre="de la simulación" hora={horaSim} transcurrido={transcurridoSim} color="text-cyan-300" />}
+          <Fila etiqueta="Real" nombre="real" hora={horaReal24(nowMs)} transcurrido={transcurridoReal} color="text-amber-300" />
         </div>
       )}
     </section>

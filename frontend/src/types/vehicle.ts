@@ -57,6 +57,11 @@ export interface Vehicle {
    * entregar dentro del MISMO lote, esto permite saber que fraccion de ese lote fue viaje real
    * vs. espera ya detenido, en vez de estirar la animacion de viaje a lo largo de todo el lote. */
   activitySince?: string;
+  /** Llegada a su destino inmediato según su recorrido real, al instante visible: la ya ocurrida si
+   * está entregando, o la próxima si el recorrido recibido la alcanza (ver engine/llegadaEnLinea). */
+  arrivalVisibleMs?: number;
+  /** Almacén de donde salió en su viaje actual, según su recorrido real a la hora de esa salida. */
+  originVisible?: { x: number; y: number };
   /** VehiculoDTO.trayectoria con el instante ya convertido a ms (misma convención que
    * Date.parse(marcaTiempoActual)) -- la reproduce engine/simulationEngine. */
   trajectory: TrajectoryPoint[];

@@ -14,14 +14,14 @@ export interface AlertaSeccion {
 const MINUTO = 60_000;
 
 /**
- * Alertas que se muestran como contador sobre cada sección (barra ☰) y como punto en el propio
- * botón ☰, para enterarse de algo grave sin estar en esa sección:
+ * Alertas que se muestran como contador sobre cada ícono de la barra de secciones, para
+ * enterarse de algo grave sin estar en esa sección:
  *  - Pedidos: vencidos sin entregar (rojo: hacen colapsar la operación) o, si no hay, los "en
  *    riesgo" según el corte configurable (ámbar). Mismo criterio que el indicador "Vence" y la lista "Vence el plazo".
  *  - Flota: vehículos averiados (rojo).
  * Todo al instante visible del mapa (useEstadoVisual), igual que el resto de la pantalla.
  */
-export function useAlertasSecciones(): { porRuta: Record<string, AlertaSeccion | undefined>; peor: TonoAlerta | null } {
+export function useAlertasSecciones(): { porRuta: Record<string, AlertaSeccion | undefined> } {
   const { orders, vehicles, marcaVisibleMs } = useEstadoVisual();
   const { riesgoMinutos } = useUmbrales();
   return useMemo(() => {
@@ -42,9 +42,7 @@ export function useAlertasSecciones(): { porRuta: Record<string, AlertaSeccion |
     if (averiados > 0) {
       porRuta['/flota'] = { cantidad: averiados, tono: 'rojo', ayuda: `${averiados} vehículo(s) averiado(s)` };
     }
-    const tonos = Object.values(porRuta).map((a) => a?.tono);
-    const peor: TonoAlerta | null = tonos.includes('rojo') ? 'rojo' : tonos.includes('ambar') ? 'ambar' : null;
-    return { porRuta, peor };
+    return { porRuta };
   }, [orders, vehicles, marcaVisibleMs, riesgoMinutos]);
 }
 

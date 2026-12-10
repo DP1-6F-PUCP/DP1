@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownWideNarrow, ArrowRight, ArrowUpDown, ArrowUpNarrowWide, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft,
-  ChevronsRight, Clock, Flag, Gauge, Hash, LocateFixed, LogIn, LogOut, MapPin, PackageCheck, Route, Search, Undo2, Warehouse, X,
+  ChevronsRight, Clock, Flag, Hash, LocateFixed, LogIn, LogOut, MapPin, PackageCheck, Route, Search, Table2, Undo2, Warehouse, X,
 } from 'lucide-react';
 import type { Order, OrderStatus, Vehicle } from '../types';
 import { useMapStore } from '../store/mapStore';
@@ -15,7 +15,7 @@ import type { RutaVista } from '../utils/rutasVistas';
 import { DistintivoAveria, ICONO_ESTADO, ICONO_TIPO, NOMBRE_TIPO, TIPOS_VEHICULO } from '../features/flota/components/piezas';
 import { HEX_AVERIA_TIPO } from '../utils/vehicleBreakdown';
 import { nivelCargaPct, SEMAFORO_CARGA } from '../utils/filtrosMapa';
-import { PEDIDOS } from './map/LeyendaMapa';
+import { NivelCarga, PEDIDOS } from './map/LeyendaMapa';
 import { Faltan } from './Faltan';
 
 /*
@@ -46,7 +46,7 @@ export const BotonVer: React.FC<{ x: number; y: number; nombre: string }> = ({ x
 const Buscador: React.FC<{ valor: string; onCambio: (v: string) => void; onEnter: () => void; placeholder: string }> = (
   { valor, onCambio, onEnter, placeholder },
 ) => (
-  <div className="relative">
+  <div className="relative min-w-0 flex-1">
     <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" aria-hidden />
     <input
       type="search"
@@ -65,6 +65,14 @@ const Buscador: React.FC<{ valor: string; onCambio: (v: string) => void; onEnter
       </button>
     )}
   </div>
+);
+
+/** Abre la página con la tabla completa; va junto a la búsqueda (la pestaña ya dice qué lista es). */
+const BotonTabla: React.FC<{ onClick: () => void; nombre: string }> = ({ onClick, nombre }) => (
+  <button type="button" onClick={onClick} title={nombre} aria-label={nombre}
+    className="flex w-8 shrink-0 items-center justify-center rounded-lg border border-cyan-500/50 text-cyan-300 transition hover:bg-cyan-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">
+    <Table2 className="h-4 w-4" aria-hidden />
+  </button>
 );
 
 /** Filtro de un toque: ícono o color, con su cantidad. Varios activos del mismo grupo se suman. */
@@ -174,10 +182,13 @@ const Pie: React.FC<{
 
 /* ─────────────────────────────── Flota ─────────────────────────────── */
 
+/** Barras de capacidad, las mismas del filtro de Flota del mapa (el medidor es el ícono de Indicadores). */
+const IconoCapacidad = () => <NivelCarga barras={3} hex="currentColor" />;
+
 type OrdenFlota = 'codigo' | 'ocupacion' | 'salida' | 'llegada';
-const ORDENES_FLOTA: Array<{ clave: OrdenFlota; label: string; corto: string; Icono: typeof Hash }> = [
+const ORDENES_FLOTA: Array<{ clave: OrdenFlota; label: string; corto: string; Icono: React.ElementType }> = [
   { clave: 'codigo', label: 'Código', corto: 'Código', Icono: Hash },
-  { clave: 'ocupacion', label: 'Ocupación', corto: 'Ocupación', Icono: Gauge },
+  { clave: 'ocupacion', label: 'Ocupación', corto: 'Ocupación', Icono: IconoCapacidad },
   { clave: 'salida', label: 'Hora de salida', corto: 'Salida', Icono: LogOut },
   { clave: 'llegada', label: 'Hora de llegada', corto: 'Llegada', Icono: LogIn },
 ];
@@ -195,7 +206,8 @@ export const ListaFlota: React.FC<{
   onSelect: (id: string | null) => void;
   /** Ficha completa de la fila elegida (se despliega en su lugar). */
   renderSeleccionado: (v: Vehicle) => React.ReactNode;
-}> = ({ vehicles, tiempos, selectedId, onSelect, renderSeleccionado }) => {
+  onAbrirTabla: () => void;
+}> = ({ vehicles, tiempos, selectedId, onSelect, renderSeleccionado, onAbrirTabla }) => {
   const [texto, setTexto] = useState('');
   const [tipos, setTipos] = useState<Vehicle['type'][]>([]);
   const [estados, setEstados] = useState<EstadoFlota[]>([]);
@@ -284,7 +296,11 @@ export const ListaFlota: React.FC<{
   const dato = (v: Vehicle): { texto: string; title: string } | undefined => {
     const x = t(v);
     if (orden === 'salida' && x?.salidaMs !== undefined) return { texto: `sale ${horaCorta(x.salidaMs)}`, title: 'Salida del almacén' };
-    if (orden === 'llegada' && x?.llegadaMs !== undefined) return { texto: `llega ${horaCorta(x.llegadaMs)}`, title: 'Llegada estimada a su destino' };
+    if (orden === 'llegada' && x?.llegadaMs !== undefined) {
+      return estadoFlota(v) === 'entregando'
+        ? { texto: `llegó ${horaCorta(x.llegadaMs)}`, title: 'Llegada a su destino' }
+        : { texto: `llega ${horaCorta(x.llegadaMs)}`, title: 'Llegada prevista a su destino' };
+    }
     const m = minutos(v);
     if (referencia && m !== undefined) {
       return { texto: `${m} min`, title: `Minutos al ${referencia === 'destino' ? 'destino inmediato' : 'almacén de origen'}` };
@@ -296,8 +312,11 @@ export const ListaFlota: React.FC<{
   return (
     <div className="space-y-2">
       <Cabecera>
-      <Buscador valor={texto} onCambio={setTexto} placeholder="Buscar vehículo (TA05…)"
-        onEnter={() => { if (ordenados[0]) onSelect(ordenados[0].id); }} />
+      <div className="flex gap-1.5">
+        <Buscador valor={texto} onCambio={setTexto} placeholder="Buscar vehículo (TA05…)"
+          onEnter={() => { if (ordenados[0]) onSelect(ordenados[0].id); }} />
+        <BotonTabla onClick={onAbrirTabla} nombre="Abrir la tabla completa de la flota" />
+      </div>
       <div className="flex flex-wrap gap-1">
         {TIPOS_VEHICULO.map(({ tipo, label, Icono }) => (
           <Filtro key={tipo} activo={tipos.includes(tipo)} onClick={() => setTipos((l) => alternar(l, tipo))}
@@ -565,8 +584,11 @@ export const ListaRutas: React.FC<{
   return (
     <div className="space-y-2">
       <Cabecera>
-        <Buscador valor={texto} onCambio={setTexto} placeholder="Buscar ruta, vehículo o pedido"
-          onEnter={() => { if (filtradas[0]) alternarRuta(filtradas[0]); }} />
+        <div className="flex gap-1.5">
+          <Buscador valor={texto} onCambio={setTexto} placeholder="Buscar ruta, vehículo o pedido"
+            onEnter={() => { if (filtradas[0]) alternarRuta(filtradas[0]); }} />
+          <BotonTabla onClick={onAbrirTabla} nombre="Abrir la tabla completa de pedidos" />
+        </div>
         <div className="flex flex-wrap gap-1">
           {ESTADOS_RUTA.map((e) => (
             <Filtro key={e.valor} activo={estados.includes(e.valor)} onClick={() => setEstados((l) => alternar(l, e.valor))}

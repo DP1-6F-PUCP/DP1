@@ -1,11 +1,11 @@
 import type { ReporteSimulacionDTO } from '../types/backend';
 import { formatBackendSimulatedTime24, parseBackendSimulatedTime } from './backendTime';
 
-// «Detener» es el texto del botón rojo de la barra superior (antes decía «Parar»).
+// «Detener» es el texto del botón rojo de la barra de secciones (antes decía «Parar»).
 export const motivosReporte = { COLAPSO: 'Colapso por incumplimiento', PARADA_MANUAL: 'Detenida por el operador',
   REINICIO_SERVIDOR: 'Interrumpida por un reinicio del sistema',
   PERIODO_COMPLETADO: 'Periodo de simulación completado' };
-// Mismos nombres que la barra superior (OperacionTopbar): uno solo en todo el sistema.
+// Mismos nombres que la etiqueta del escenario (ControlesOperacion): uno solo en todo el sistema.
 export const escenariosReporte = { DIA_A_DIA: 'Tiempo Real', CINCO_DIAS: 'Simulación 5 Días', COLAPSO_LOGISTICO: 'Colapso Logístico' };
 
 /** Duración compacta sin unidades vacías: "4d 13h", "2h 05m", "10m 46s". */

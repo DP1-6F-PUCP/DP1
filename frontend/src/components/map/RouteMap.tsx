@@ -3,7 +3,7 @@ import { useMapStore } from '../../store/mapStore';
 import { Vehicle, Warehouse, BlockedStreet, Order, Route } from '../../types';
 import { ApiMapa, LeafletManhattanMap } from './LeafletManhattanMap';
 import { ControlesMapa } from './ControlesMapa';
-import { PanelFiltrosMapa } from './PanelFiltrosMapa';
+import { PanelFiltrosMapa, PanelFlotaMapa } from './PanelFiltrosMapa';
 import { useEstadoOperacion } from '../../hooks/useEstadoOperacion';
 import { useScenarioStore } from '../../store/scenarioStore';
 import { IndicadoresGlobalesMapa } from './IndicadoresGlobalesMapa';
@@ -154,15 +154,13 @@ export const RouteMap: React.FC<RouteMapProps> = ({
       {apiMapa && (
         <ControlesMapa onAcercar={apiMapa.acercar} onAlejar={apiMapa.alejar} onEncuadrar={apiMapa.encuadrar} />
       )}
+      <PanelFlotaMapa />
       <PanelFiltrosMapa />
       {hasActiveExecution && menuAveria && vehiculoMenu && (
         <MenuAveriaVehiculo vehiculo={vehiculoMenu} punto={menuAveria.punto} onCerrar={cerrarMenuAveria} />
       )}
       {(hasActiveExecution || vistaFinal) && (
-        <IndicadoresGlobalesMapa
-          onIrAPedido={(pedido) => apiMapa?.centrar(pedido.destination.x, pedido.destination.y)}
-          onIrAPunto={(x, y) => apiMapa?.centrar(x, y)}
-        />
+        <IndicadoresGlobalesMapa />
       )}
     </div>
   );

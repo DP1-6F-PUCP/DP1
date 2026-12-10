@@ -9,7 +9,7 @@ import { FlotaPage } from '../pages/FlotaPage';
 import { ReportesPage } from '../pages/ReportesPage';
 import { ConfiguracionPage } from '../pages/ConfiguracionPage';
 import { PedidosPage } from '../pages/PedidosPage';
-import { guardarNavegacionExpandida, leerNavegacionExpandida, NavegacionLateral } from '../components/NavegacionLateral';
+import { NavegacionLateral } from '../components/NavegacionLateral';
 import { ToastProvider } from '../components/ToastProvider';
 import { LiveAnnouncer } from '../components/LiveAnnouncer';
 import { MapErrorBoundary } from '../components/map/MapErrorBoundary';
@@ -26,13 +26,13 @@ import { useSimulationEngineIngest } from '../engine/useSimulationEngineIngest';
 import { useEstadoVisual } from '../engine/useEstadoVisual';
 import { useScenarioStore } from '../store/scenarioStore';
 import { useThemeStore } from '../store/themeStore';
-import { OperacionTopbar } from '../components/OperacionTopbar';
 import { RelojesOperacion } from '../components/RelojesOperacion';
 import { SimulationFinishedModal } from '../components/SimulationFinishedModal';
 import { useReporteFinal } from '../hooks/useReporteFinal';
 import { useCierreDiferido } from '../hooks/useCierreDiferido';
 import { AvisoCierreOperacion } from '../components/AvisoCierreOperacion';
 import { useMapStore } from '../store/mapStore';
+import { reiniciarPaneles } from '../hooks/usePanelFlotante';
 import { TOPE_AVERIA_PROGRAMADA_MS, useAveriasProgramadasStore } from '../store/averiasProgramadasStore';
 
 const ESTADOS_ACTIVOS = new Set(['INICIADA', 'EN_CURSO', 'PAUSADA']);
@@ -90,12 +90,10 @@ const RootLayout: React.FC = () => {
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isConfigOpen, setIsConfigOpen] = useState(false);
-  // Barra de secciones, fija a la izquierda (el botón ☰ la expande o la deja en íconos). Operación es
+  // Barra de secciones, fija a la izquierda y siempre angosta (solo íconos). Operación es
   // el mapa (y /seguimiento, que solo selecciona un vehículo en él); el resto son páginas de gestión
   // que se dibujan SOBRE el mapa, que sigue montado y corriendo debajo: al volver conserva zoom,
   // selección y filtros, y no se reinicia nada.
-  const [navExpandida, setNavExpandida] = useState(leerNavegacionExpandida);
-  const alternarNav = () => setNavExpandida((v) => { guardarNavegacionExpandida(!v); return !v; });
   const { pathname } = useLocation();
   const enOperacion = pathname === '/' || pathname.startsWith('/seguimiento');
 
@@ -121,6 +119,8 @@ const RootLayout: React.FC = () => {
   const quitarAverias = useAveriasProgramadasStore((s) => s.quitar);
   const limpiarAverias = useAveriasProgramadasStore((s) => s.limpiar);
   useEffect(() => { limpiarAverias(); }, [idEjecucion, limpiarAverias]);
+  // Cada simulación empieza con los paneles flotantes colapsados en su pila de la izquierda.
+  useEffect(() => { reiniciarPaneles(); }, [idEjecucion]);
   useEffect(() => {
     const pendientes = useAveriasProgramadasStore.getState().pendientes;
     const ahora = Date.now();
@@ -141,16 +141,9 @@ const RootLayout: React.FC = () => {
         {/* Fondo del tema (antes fijo #0B111E: en claro asomaba una franja azul oscura bajo las páginas). */}
         <div className="relative flex h-screen w-screen overflow-hidden bg-[var(--color-background)] text-[var(--color-text-primary)] font-sans select-none">
 
-          {/* CONTENIDO PRINCIPAL: Layout Vertical con Header Delgado + Vistas */}
+          {/* CONTENIDO PRINCIPAL: aviso de cierre (si toca) + vistas */}
           <div className="flex-1 flex flex-col h-full overflow-hidden relative">
-            {vistaActiva && (
-              <OperacionTopbar
-                menuAbierto={navExpandida}
-                onAlternarMenu={alternarNav}
-              />
-            )}
-
-            {/* Cierre de la operación: franja bajo la barra, en el flujo (no tapa el mapa ni las páginas). */}
+            {/* Cierre de la operación: franja arriba de todo, en el flujo (no tapa el mapa ni las páginas). */}
             {avisoCierre && (
               <AvisoCierreOperacion
                 reporte={reporteFinal.data}
@@ -166,7 +159,7 @@ const RootLayout: React.FC = () => {
               {/* De izquierda a derecha: barra de secciones (única navegación), el área del mapa /
                   páginas y el panel de detalle del mapa (solo abierto, al seleccionar algo). Antes de
                   simular, la pantalla de inicio (SeleccionarEscenarioGate) ocupa todo. */}
-              {vistaActiva && <NavegacionLateral expandida={navExpandida} />}
+              {vistaActiva && <NavegacionLateral />}
               <div className="relative flex min-w-0 flex-1 overflow-hidden">
               {vistaActiva && enOperacion && <RelojesOperacion />}
               <SeleccionarEscenarioGate onOpenConfig={() => setIsConfigOpen(true)} mostrarOperacion={vistaFinal}>

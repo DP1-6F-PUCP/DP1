@@ -16,7 +16,7 @@ interface Props {
 }
 
 /**
- * Franja a todo el ancho bajo la barra superior cuando la ejecución ya terminó en el backend: mientras
+ * Franja a todo el ancho, arriba de todo, cuando la ejecución ya terminó en el backend: mientras
  * el reloj visible llega al cierre ("La operación se detendrá: PED-… venció 04/08 02:57") y, después, si
  * el operador cerró el reporte para revisar el mapa final ("Operación detenida", con Reporte / Salir).
  *

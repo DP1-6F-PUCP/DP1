@@ -88,7 +88,7 @@ export const SeleccionarEscenarioGate: React.FC<{
   const iniciar = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!puedeIniciar) return;
-    // Mismo nombre que la barra superior y el reporte (escenariosReporte).
+    // Mismo nombre que la etiqueta del escenario y el reporte (escenariosReporte).
     const modo = escenariosReporte[tipo] ?? tipo;
     const ok = await confirmar({
       titulo: `¿Iniciar «${modo}»?`,
