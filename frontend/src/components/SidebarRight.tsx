@@ -23,7 +23,8 @@ import {
   PackageCheck,
 } from 'lucide-react';
 import { pedidosEnServicio } from '../utils/estadoPedidos';
-import { BotonVer, ListaFlota, ListaPedidos } from './ListasPanel';
+import { BotonVer, ListaEnvios, ListaFlota, ListaPedidos } from './ListasPanel';
+import { caminoHasta, construirEnvios, crearRutaRecorrida, estilosDeRutas, type Envio } from '../utils/envios';
 import { useRutasVistas, type RutaVista } from '../utils/rutasVistas';
 import { useEstadoVisual } from '../engine/useEstadoVisual';
 import { useEscenario } from '../features/escenario/hooks/useEscenario';
@@ -241,6 +242,8 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
   const navigate = useNavigate();
 
   const [activeTab, setActiveTab] = useState<'operation' | 'fleet' | 'shipments'>('operation');
+  // Pestaña Pedidos: lista de pedidos o de envíos (cada salida de una unidad con sus pedidos).
+  const [vistaPedidos, setVistaPedidos] = useState<'pedidos' | 'envios'>('pedidos');
   const consultarLugarAveria = !isCollapsed && activeTab === 'fleet'
     && vehicles.some((v) => v.id === selectedVehicleId && v.status === 'broken');
   const historialAverias = useHistorialAverias(consultarLugarAveria);
@@ -308,24 +311,13 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
     if (!selectedOrderId || !orderSelectionChanged) return;
 
     setActiveTab('shipments');
+    setVistaPedidos('pedidos');
     if (isCollapsed) onToggleCollapse();
 
     llevarALaVista(() => orderCardRefs.current.get(selectedOrderId));
   }, [selectedOrderId, isCollapsed, onToggleCollapse, llevarALaVista]);
 
-  // Ruta ya recorrida, al instante del mapa: reemplazada, o
-  // sin pedidos pendientes que sigan siendo suyos. El estado del backend no basta: marca FINALIZADA
-  // al empezar la última entrega, antes de que el mapa la muestre.
-  const rutaRecorrida = useCallback((ruta: RutaVista) => {
-    if (ruta.estado === 'REEMPLAZADA') return true;
-    if (ruta.estado === 'PLANIFICADA') return false;
-    const v = vehicles.find((item) => item.id === ruta.vehiculoId || item.code === ruta.vehiculoId);
-    const propios = [ruta.vehiculoId, v?.id, v?.code];
-    return !ruta.secuenciaEntrega.some((id) => {
-      const o = orders.find((item) => item.id === id);
-      return o !== undefined && o.status !== 'delivered' && (!o.assignedVehicleId || propios.includes(o.assignedVehicleId));
-    });
-  }, [orders, vehicles]);
+  const rutaRecorrida = useMemo(() => crearRutaRecorrida(rutasVistas, orders), [rutasVistas, orders]);
 
   // Lo que el mapa necesita para resaltar una ruta. Su geometría es el tramo que le falta (la
   // memoria guarda el más largo visto); si no alcanza, se arma desde la salida por sus paradas.
@@ -362,16 +354,33 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
     useMapStore.getState().setRutasDelPedido(rutas);
   }, [selectedOrderId, rutasVistas, aRutaSeleccionada]);
 
-  // Ruta elegida en el mapa (clic en su línea): completa su camino con lo que guarda el panel (el
-  // mapa solo tiene el tramo que falta). No cambia de pestaña: se resalta en el propio mapa.
-  const previousSelectedRouteId = useRef<string | null>(null);
+  // Ruta elegida (clic en su línea o en la lista de envíos): completa su camino con lo que guarda el
+  // panel (el mapa solo tiene el tramo que falta) y marca cuándo terminó. No cambia de pestaña.
   useEffect(() => {
-    const cambio = previousSelectedRouteId.current !== selectedRouteId;
-    previousSelectedRouteId.current = selectedRouteId;
-    if (!selectedRouteId || !cambio) return;
-    const ruta = rutasVistas.find((r) => r.idRuta === selectedRouteId);
-    if (ruta) useMapStore.setState({ rutaSeleccionada: aRutaSeleccionada(ruta) });
+    const ruta = selectedRouteId ? rutasVistas.find((r) => r.idRuta === selectedRouteId) : undefined;
+    if (!ruta) return;
+    const previa = useMapStore.getState().rutaSeleccionada;
+    const nueva = aRutaSeleccionada(ruta);
+    if (previa && previa.path.length >= nueva.path.length && Boolean(previa.terminada) === nueva.terminada) return;
+    useMapStore.setState({ rutaSeleccionada: { ...nueva, hasta: previa?.hasta, tramo: previa?.tramo } });
   }, [selectedRouteId, rutasVistas, aRutaSeleccionada]);
+
+  const verEnvios = !isCollapsed && activeTab === 'shipments' && vistaPedidos === 'envios';
+  const envios = useMemo(
+    () => (verEnvios ? construirEnvios(rutasVistas, orders, vehicles, rutaRecorrida) : []),
+    [verEnvios, rutasVistas, orders, vehicles, rutaRecorrida],
+  );
+  const pedidoDelEnvio = useMapStore((s) => s.rutaSeleccionada?.hasta ?? null);
+  const elegirEnvio = (envio: Envio, pedidoId: string | null) => {
+    const ruta = aRutaSeleccionada(envio.ruta);
+    const destinos = envio.paradas.slice(0, envio.paradas.findIndex((p) => p.id === pedidoId) + 1)
+      .flatMap((p) => (p.order ? [p.order.destination] : []));
+    const tramo = pedidoId ? caminoHasta(ruta.path, destinos) : [];
+    setSelectedOrderId(null);
+    useMapStore.getState().seleccionarRuta(
+      pedidoId ? { ...ruta, hasta: pedidoId, tramo: tramo.length > 1 ? tramo : undefined } : ruta,
+    );
+  };
 
   const currentSimulationMinute = estadoRaw?.marcaTiempoActual && ejecucion?.fechaInicioSimulada
     ? Math.max(
@@ -546,8 +555,23 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
               {/* PESTAÑA: PEDIDOS (clave 'shipments' por compatibilidad con mapStore.abrirPanel) */}
               {activeTab === 'shipments' ? (
                 <div className="space-y-3 fade-in">
-                  {/* Lista rápida (búsqueda y filtros); el pedido elegido, aquí o en el mapa, se
-                      despliega con su ficha. La tabla completa vive en la página Pedidos. */}
+                  <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-700 p-0.5" role="group" aria-label="Agrupar por">
+                    {([['pedidos', 'Pedidos', 'Cada pedido por separado'], ['envios', 'Envíos', 'Cada salida de una unidad con los pedidos que lleva']] as const).map(([clave, label, ayuda]) => (
+                      <button key={clave} type="button" aria-pressed={vistaPedidos === clave} title={ayuda}
+                        onClick={() => setVistaPedidos(clave)}
+                        className={`cursor-pointer rounded-md py-1 text-[11px] font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400 ${
+                          vistaPedidos === clave ? 'bg-cyan-500/20 text-cyan-200' : 'text-slate-400 hover:text-slate-200'
+                        }`}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  {vistaPedidos === 'envios' ? (
+                    <ListaEnvios envios={envios} selectedId={selectedRouteId} pedidoId={pedidoDelEnvio}
+                      onSelect={elegirEnvio} onCerrar={() => useMapStore.getState().seleccionarRuta(null)} />
+                  ) : (
+                  /* Lista rápida (búsqueda y filtros); el pedido elegido, aquí o en el mapa, se
+                      despliega con su ficha. La tabla completa vive en la página Pedidos. */
                     <div className="space-y-2.5">
                       <ListaPedidos orders={orders} total={orders.length + ordersOmitted} selectedId={selectedOrderId}
                         onSelect={(id) => setSelectedOrderId(id)} marcaVisibleMs={marcaVisibleMs} enServicio={enServicio}
@@ -565,6 +589,17 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                           ? Math.abs(order.destination.x - warehouse.coords.x) + Math.abs(order.destination.y - warehouse.coords.y)
                           : 0;
                         const delivery = deliveryMs(order);
+                        // Pedido repartido: todas las unidades que lo llevan, con el color de su ruta en el mapa.
+                        const rutasPedido = rutasVistas.filter((r) => r.secuenciaEntrega.includes(order.id));
+                        const estilos = estilosDeRutas(rutasPedido.map((r) => r.idRuta));
+                        const unidades = [...new Map(rutasPedido
+                          .filter((r) => r.estado !== 'REEMPLAZADA')
+                          .map((r) => [r.vehiculoId, {
+                            id: r.vehiculoId,
+                            unidad: vehicles.find((item) => item.id === r.vehiculoId || item.code === r.vehiculoId),
+                            color: estilos.get(r.idRuta)?.color,
+                            recorrida: rutaRecorrida(r),
+                          }])).values()];
                         return (
                           <article
                             key={order.id}
@@ -626,8 +661,29 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                               </div>
                             </div>
                             <div className="mt-2 flex items-center justify-between border-t border-slate-800 pt-2">
-                              <span className="text-[10px] text-slate-400">{entregado ? 'Entregado por' : 'UT asignada'}</span>
-                              {vehicle ? (
+                              <span className="text-[10px] text-slate-400">
+                                {entregado ? 'Entregado por' : unidades.length > 1 ? `Repartido en ${unidades.length} UT` : 'UT asignada'}
+                              </span>
+                              {unidades.length > 1 ? (
+                                <span className="flex flex-wrap justify-end gap-1">
+                                  {unidades.map(({ id, unidad, color, recorrida }) => (
+                                    <button
+                                      key={id}
+                                      type="button"
+                                      title={`Ver ${unidad?.code ?? id}${recorrida ? ' · su parte ya terminó' : ''} · mismo color que su ruta en el mapa`}
+                                      onClick={() => {
+                                        if (!unidad) return;
+                                        irAVehiculoDePedido(unidad.id, order.id);
+                                        setActiveTab('fleet');
+                                      }}
+                                      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold text-slate-100 hover:bg-slate-800 ${recorrida ? 'border-dashed' : ''}`}
+                                      style={{ borderColor: color }}
+                                    >
+                                      <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} aria-hidden /> {unidad?.code ?? id}
+                                    </button>
+                                  ))}
+                                </span>
+                              ) : vehicle ? (
                                 <button
                                   type="button"
                                   onClick={(event) => {
@@ -652,6 +708,7 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                         );
                       })} />
                     </div>
+                  )}
                 </div>
               ) : activeTab === 'fleet' ? (
                 <div className="space-y-3 fade-in">

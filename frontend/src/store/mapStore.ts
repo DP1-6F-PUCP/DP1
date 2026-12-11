@@ -34,6 +34,9 @@ export interface RutaSeleccionada {
   path: Point[];
   /** Ya terminada o reemplazada: se dibuja punteada (camino ya recorrido). */
   terminada?: boolean;
+  /** Pedido del envío elegido dentro de la ruta: se resalta solo `tramo`, el camino hasta su entrega. */
+  hasta?: string;
+  tramo?: Point[];
 }
 
 interface MapState {
@@ -189,7 +192,8 @@ export const useMapStore = create<MapState>((set) => ({
 
   setSelectedOrderId: (id) =>
     set((state) => {
-      const sigueRuta = !id || (state.rutaSeleccionada?.orderIds.includes(id) ?? false);
+      // Con solo un tramo resaltado (pedido elegido dentro de un envío) se suelta la ruta.
+      const sigueRuta = !id || (!state.rutaSeleccionada?.hasta && (state.rutaSeleccionada?.orderIds.includes(id) ?? false));
       return {
         selectedOrderId: id,
         selectedVehicleId: id ? null : state.selectedVehicleId,

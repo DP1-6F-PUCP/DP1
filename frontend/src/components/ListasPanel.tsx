@@ -15,9 +15,10 @@ import { HEX_AVERIA_TIPO } from '../utils/vehicleBreakdown';
 import { nivelCargaPct, SEMAFORO_CARGA } from '../utils/filtrosMapa';
 import { NivelCarga, PEDIDOS } from './map/LeyendaMapa';
 import { Faltan } from './Faltan';
+import type { Envio, EstadoEnvio } from '../utils/envios';
 
 /*
- * Listas de acceso rápido del panel de detalle (Flota y Pedidos): búsqueda, filtros por color e
+ * Listas de acceso rápido del panel de detalle (Flota, Pedidos y Envíos): búsqueda, filtros por color e
  * ícono y la fila elegida desplegada con su ficha. Elegir una fila la resalta en el mapa sin mover
  * la vista; el botón de la mira la centra (como "Ver en el mapa" de Pedidos).
  */
@@ -550,6 +551,140 @@ const FilaPedido: React.FC<{ o: Order; onSelect: () => void; marcaVisibleMs: num
         </span>
         <BotonVer x={o.destination.x} y={o.destination.y} nombre={o.code} />
       </div>
+    </li>
+  );
+};
+
+/* ─────────────────────────────── Envíos ─────────────────────────────── */
+
+const ESTADOS_ENVIO: Array<{ valor: EstadoEnvio; label: string; plural: string; hex: string }> = [
+  { valor: 'en_curso', label: 'En curso', plural: 'En curso', hex: '#38bdf8' },
+  { valor: 'por_salir', label: 'Por salir', plural: 'Por salir', hex: '#94a3b8' },
+  { valor: 'terminado', label: 'Terminado', plural: 'Terminados', hex: '#3B82F6' },
+];
+const ESTADO_ENVIO = Object.fromEntries(ESTADOS_ENVIO.map((e) => [e.valor, e])) as Record<EstadoEnvio, (typeof ESTADOS_ENVIO)[number]>;
+
+/**
+ * Envíos: cada salida de una unidad con los pedidos que lleva. Elegir uno resalta su ruta completa en
+ * el mapa; elegir uno de sus pedidos, solo el camino hasta su entrega.
+ */
+export const ListaEnvios: React.FC<{
+  envios: Envio[];
+  selectedId: string | null;
+  /** Pedido elegido dentro del envío, o null si está elegido el envío entero. */
+  pedidoId: string | null;
+  onSelect: (envio: Envio, pedidoId: string | null) => void;
+  onCerrar: () => void;
+}> = ({ envios, selectedId, pedidoId, onSelect, onCerrar }) => {
+  const [texto, setTexto] = useState('');
+  const [estados, setEstados] = useState<EstadoEnvio[]>([]);
+  const q = texto.trim().toLowerCase();
+  const porTexto = useMemo(() => (q
+    ? envios.filter((e) => e.ruta.vehiculoId.toLowerCase().includes(q)
+      || e.paradas.some((p) => p.id.toLowerCase().includes(q) || (p.order?.clientId ?? '').toLowerCase().includes(q)))
+    : envios), [envios, q]);
+  const filtrados = estados.length ? porTexto.filter((e) => estados.includes(e.estado)) : porTexto;
+  const pag = usePaginas(filtrados, (e) => e.id, selectedId, `${q}|${estados.join()}`);
+  const elegido = selectedId ? envios.find((e) => e.id === selectedId) : undefined;
+  const lista = elegido && !pag.visibles.includes(elegido) ? [elegido, ...pag.visibles] : pag.visibles;
+
+  return (
+    <div className="space-y-2">
+      <Cabecera>
+        <Buscador valor={texto} onCambio={setTexto} placeholder="Buscar unidad, pedido o cliente"
+          onEnter={() => { if (filtrados[0]) onSelect(filtrados[0], null); }} />
+        <div className="flex flex-wrap gap-1">
+          {ESTADOS_ENVIO.map((e) => (
+            <Filtro key={e.valor} activo={estados.includes(e.valor)} title={e.plural}
+              onClick={() => setEstados((l) => alternar(l, e.valor))}
+              cantidad={porTexto.filter((x) => x.estado === e.valor).length}>
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: e.hex }} aria-hidden />
+              {e.plural}
+            </Filtro>
+          ))}
+        </div>
+        <Pie cantidad={filtrados.length} total={envios.length} pagina={pag.pagina} paginas={pag.paginas} onPagina={pag.setPagina}
+          onLimpiar={q || estados.length ? () => { setTexto(''); setEstados([]); } : undefined} />
+      </Cabecera>
+      <ul className="space-y-1">
+        {lista.map((e) => (
+          <FilaEnvio key={e.id} envio={e} elegido={e.id === selectedId} pedidoId={e.id === selectedId ? pedidoId : null}
+            onSelect={(id) => onSelect(e, id)} onCerrar={onCerrar} />
+        ))}
+      </ul>
+    </div>
+  );
+};
+
+const FilaEnvio: React.FC<{
+  envio: Envio;
+  elegido: boolean;
+  pedidoId: string | null;
+  onSelect: (pedidoId: string | null) => void;
+  onCerrar: () => void;
+}> = ({ envio, elegido, pedidoId, onSelect, onCerrar }) => {
+  const { vehiculo: v, paradas, entregados, salidaMs } = envio;
+  const Tipo = v ? ICONO_TIPO[v.type] : Flag;
+  const estado = ESTADO_ENVIO[envio.estado];
+  const FOCO = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400';
+  return (
+    <li className={`rounded-lg border transition ${elegido ? 'border-blue-400 bg-blue-950/60 ring-1 ring-blue-400/60' : 'border-slate-800 bg-slate-900/60 hover:border-slate-600'}`}>
+      <div className="flex items-center">
+        <button type="button" aria-expanded={elegido} aria-pressed={elegido && !pedidoId} onClick={() => onSelect(null)}
+          title="Resaltar la ruta completa del envío"
+          className={`flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left ${FOCO}`}>
+          <Tipo className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
+          <span className="w-12 shrink-0 font-mono-code text-xs font-bold text-white">{v?.code ?? envio.ruta.vehiculoId}</span>
+          <span className="shrink-0 font-mono-code text-[10px] text-slate-400" title="Hora de salida">
+            {salidaMs === undefined ? 'sin hora' : formatFechaHoraCorta(salidaMs)}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-right text-[10px] text-slate-300"
+            title={`${entregados} de ${paradas.length} pedidos entregados`}>
+            {entregados}/{paradas.length} {paradas.length === 1 ? 'pedido' : 'pedidos'}
+          </span>
+          <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: estado.hex }} title={estado.label} role="img" aria-label={estado.label} />
+        </button>
+        {elegido && (
+          <button type="button" onClick={onCerrar} title="Cerrar y quitar la selección" aria-label="Cerrar el envío"
+            className={`mr-1 rounded-md p-1 text-slate-400 hover:bg-slate-800 hover:text-white ${FOCO}`}>
+            <X className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        )}
+      </div>
+      {elegido && (
+        <div className="border-t border-slate-800 p-1.5">
+          <p className="px-1 pb-1 text-[10px] text-slate-400">
+            {estado.label}
+            {v && envio.estado === 'en_curso' && <> · <span className="font-mono-code text-slate-200">{v.currentLoad}/{v.capacity}</span> paquetes a bordo</>}
+          </p>
+          <ol className="space-y-0.5">
+            {paradas.map(({ id, order, repartido }, i) => {
+              const entregado = !order || order.status === 'delivered';
+              const hex = HEX_PEDIDO[order?.status ?? 'delivered'];
+              const activo = pedidoId === id;
+              return (
+                <li key={`${id}-${i}`}>
+                  <button type="button" aria-pressed={activo} onClick={() => onSelect(activo ? null : id)}
+                    title={activo ? 'Volver a la ruta completa del envío' : 'Resaltar solo el camino hasta esta entrega'}
+                    className={`flex w-full cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left transition ${FOCO} ${activo ? 'bg-cyan-500/20' : 'hover:bg-slate-800/70'}`}>
+                    <span className="w-4 shrink-0 text-center font-mono-code text-[10px] font-bold text-cyan-300">{i + 1}</span>
+                    {entregado
+                      ? <PackageCheck className="h-3.5 w-3.5 shrink-0" style={{ color: hex }} aria-label="Entregado" />
+                      : <MapPin className="h-3.5 w-3.5 shrink-0" fill={hex} color="#ffffff" strokeWidth={1.8} aria-hidden />}
+                    <span className="min-w-0 flex-1 truncate font-mono-code text-xs text-white" title={id}>{id}</span>
+                    {order && (
+                      <span className="shrink-0 font-mono-code text-[10px] text-slate-400"
+                        title={repartido ? 'Pedido repartido en varios envíos: este lleva una parte' : 'Paquetes'}>
+                        {repartido ? 'parte de ' : ''}{order.quantity ?? 0} paq.
+                      </span>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      )}
     </li>
   );
 };
