@@ -216,17 +216,6 @@ export interface TiemposVehiculo {
   llegadaMs?: number;
 }
 
-export const RANGOS_MINUTOS = [
-  { clave: '0-15', label: '0–15′', min: 0, max: 15 },
-  { clave: '15-30', label: '15–30′', min: 15, max: 30 },
-  { clave: '30-60', label: '30–60′', min: 30, max: 60 },
-  { clave: '60+', label: '60+′', min: 60, max: Infinity },
-] as const;
-export type RangoMinutos = (typeof RANGOS_MINUTOS)[number]['clave'];
-
-export const rangoMinutosDe = (min: number | undefined): RangoMinutos | null =>
-  min === undefined ? null : RANGOS_MINUTOS.find((r) => min >= r.min && min < r.max)?.clave ?? null;
-
 /**
  * Sentido, minutos a destino/origen y horas de salida/llegada de cada vehículo al instante visible.
  * Mismos criterios que la tabla de Flota (resumenRuta, ultimasSalidas, salidaAlmacenVisible).

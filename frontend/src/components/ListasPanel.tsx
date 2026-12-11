@@ -1,17 +1,15 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownWideNarrow, ArrowRight, ArrowUpDown, ArrowUpNarrowWide, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft,
-  ChevronsRight, Clock, Flag, Hash, LocateFixed, LogIn, LogOut, MapPin, PackageCheck, Route, Search, Table2, Undo2, Warehouse, X,
+  ChevronsRight, Clock, Flag, Hash, LocateFixed, LogIn, LogOut, MapPin, PackageCheck, Search, Table2, Undo2, Warehouse, X,
 } from 'lucide-react';
 import type { Order, OrderStatus, Vehicle } from '../types';
 import { useMapStore } from '../store/mapStore';
 import {
-  ESTADO_FLOTA, estadoFlota, ORDEN_ESTADOS, RANGOS_MINUTOS, rangoMinutosDe,
-  type EstadoFlota, type RangoMinutos, type SentidoViaje, type TiemposVehiculo,
+  ESTADO_FLOTA, estadoFlota, ORDEN_ESTADOS,
+  type EstadoFlota, type SentidoViaje, type TiemposVehiculo,
 } from '../features/flota/flotaUtils';
-import { formatBackendSimulatedTime24, formatFechaHoraCorta, parseBackendSimulatedTime } from '../utils/backendTime';
-import type { EstadoRuta } from '../types/backend';
-import type { RutaVista } from '../utils/rutasVistas';
+import { formatBackendSimulatedTime24, formatFechaHoraCorta } from '../utils/backendTime';
 import { DistintivoAveria, ICONO_ESTADO, ICONO_TIPO, NOMBRE_TIPO, TIPOS_VEHICULO } from '../features/flota/components/piezas';
 import { HEX_AVERIA_TIPO } from '../utils/vehicleBreakdown';
 import { nivelCargaPct, SEMAFORO_CARGA } from '../utils/filtrosMapa';
@@ -19,7 +17,7 @@ import { NivelCarga, PEDIDOS } from './map/LeyendaMapa';
 import { Faltan } from './Faltan';
 
 /*
- * Listas de acceso rápido del panel de detalle (Flota y Rutas): búsqueda, filtros por color e
+ * Listas de acceso rápido del panel de detalle (Flota y Pedidos): búsqueda, filtros por color e
  * ícono y la fila elegida desplegada con su ficha. Elegir una fila la resalta en el mapa sin mover
  * la vista; el botón de la mira la centra (como "Ver en el mapa" de Pedidos).
  */
@@ -215,10 +213,12 @@ export const ListaFlota: React.FC<{
   // (sin filtro por minutos; los rangos se ocultan). Pulsar el chip activo lo deselecciona.
   const [referencia, setReferencia] = useState<'destino' | 'origen' | null>(null);
   const elegirReferencia = (r: 'destino' | 'origen') => {
-    if (referencia === r) { setReferencia(null); setRangos([]); } else setReferencia(r);
+    if (referencia === r) { setReferencia(null); setMinTexto(''); } else setReferencia(r);
   };
   const [sentidos, setSentidos] = useState<SentidoViaje[]>([]);
-  const [rangos, setRangos] = useState<RangoMinutos[]>([]);
+  // Minutos escritos por el usuario: se muestran las UT a ese tiempo o menos de la referencia elegida.
+  const [minTexto, setMinTexto] = useState('');
+  const limiteMin = minTexto.trim() === '' || !Number.isFinite(Number(minTexto)) ? null : Math.max(0, Number(minTexto));
   // Orden (rúbrica E13-E15), en una sección plegable.
   const [orden, setOrden] = useState<OrdenFlota>('codigo');
   const [desc, setDesc] = useState(false);
@@ -229,13 +229,16 @@ export const ListaFlota: React.FC<{
   const minutos = (v: Vehicle) => (referencia === 'destino' ? t(v)?.minDestino : referencia === 'origen' ? t(v)?.minOrigen : undefined);
 
   // Cada grupo se cuenta con los DEMÁS filtros aplicados: la cifra de un chip es lo que deja ver al pulsarlo.
-  type Grupo = 'tipo' | 'estado' | 'sentido' | 'rango';
+  type Grupo = 'tipo' | 'estado' | 'sentido' | 'minutos';
   const pasa = (v: Vehicle, salvo?: Grupo) => {
     if (q && !v.code.toLowerCase().includes(q) && !v.id.toLowerCase().includes(q)) return false;
     if (salvo !== 'tipo' && tipos.length && !tipos.includes(v.type)) return false;
     if (salvo !== 'estado' && estados.length && !estados.includes(estadoFlota(v))) return false;
     if (salvo !== 'sentido' && sentidos.length && !sentidos.includes(t(v)?.sentido as SentidoViaje)) return false;
-    if (salvo !== 'rango' && referencia && rangos.length && !rangos.includes(rangoMinutosDe(minutos(v)) as RangoMinutos)) return false;
+    if (salvo !== 'minutos' && referencia && limiteMin !== null) {
+      const m = minutos(v);
+      if (m === undefined || m > limiteMin) return false;
+    }
     return true;
   };
   const contar = (salvo: Grupo, clave: (v: Vehicle) => string | null | undefined) => {
@@ -250,7 +253,6 @@ export const ListaFlota: React.FC<{
   const nTipo = contar('tipo', (v) => v.type);
   const nEstado = contar('estado', (v) => estadoFlota(v));
   const nSentido = contar('sentido', (v) => t(v)?.sentido);
-  const nRango = contar('rango', (v) => rangoMinutosDe(minutos(v)));
 
   const valor = (v: Vehicle): number | undefined => {
     switch (orden) {
@@ -277,7 +279,7 @@ export const ListaFlota: React.FC<{
   // las filas se moverían bajo el puntero. Al cambiar criterio o filtros se reordena.
   const [punteroEnLista, setPunteroEnLista] = useState(false);
   const previo = useRef<{ clave: string; ids: string[] }>({ clave: '', ids: [] });
-  const claveFiltros = `${q}|${tipos.join()}|${estados.join()}|${referencia}|${sentidos.join()}|${rangos.join()}`;
+  const claveFiltros = `${q}|${tipos.join()}|${estados.join()}|${referencia}|${sentidos.join()}|${limiteMin}`;
   const claveOrden = `${orden}:${desc}:${claveFiltros}`;
   if (punteroEnLista && orden !== 'codigo' && previo.current.clave === claveOrden) {
     const pos = new Map(previo.current.ids.map((id, i) => [id, i] as const));
@@ -286,7 +288,7 @@ export const ListaFlota: React.FC<{
   }
   previo.current = { clave: claveOrden, ids: ordenados.map((v) => v.id) };
 
-  const hayFiltros = Boolean(q || tipos.length || estados.length || referencia || sentidos.length || rangos.length);
+  const hayFiltros = Boolean(q || tipos.length || estados.length || referencia || sentidos.length || limiteMin !== null);
   const pag = usePaginas(ordenados, (v) => v.id, selectedId, `${claveFiltros}|${orden}|${desc}`);
   // Lo elegido en el mapa siempre aparece, aunque los filtros lo dejen fuera.
   const elegido = selectedId ? vehicles.find((v) => v.id === selectedId) : undefined;
@@ -357,15 +359,22 @@ export const ListaFlota: React.FC<{
           <Undo2 className="h-3 w-3" aria-hidden />
         </Filtro>
       </div>
-      {referencia && <div className="flex flex-wrap gap-1">
-        {RANGOS_MINUTOS.map((r) => (
-          <Filtro key={r.clave} activo={rangos.includes(r.clave)} onClick={() => setRangos((l) => alternar(l, r.clave))}
-            title={`${r.label.replace('′', '')} min al ${referencia === 'destino' ? 'destino' : 'almacén de origen'}`}
-            cantidad={nRango[r.clave] ?? 0}>
-            <Clock className="h-3 w-3" aria-hidden />{r.label}
-          </Filtro>
-        ))}
-      </div>}
+      {referencia && (
+        <label className="flex items-center gap-1.5 text-[11px] text-slate-300">
+          <Clock className="h-3 w-3" aria-hidden />
+          <span>{referencia === 'destino' ? 'A su destino' : 'A su origen'}: hasta</span>
+          <input type="number" min={0} step={1} inputMode="numeric" value={minTexto}
+            onChange={(e) => setMinTexto(e.target.value)}
+            aria-label={`Minutos máximos al ${referencia === 'destino' ? 'destino inmediato' : 'almacén de origen'}`}
+            placeholder="min"
+            className="w-16 rounded-md border border-slate-700 bg-slate-950/60 px-1.5 py-0.5 text-right text-[11px] text-slate-100 outline-none focus:border-cyan-500" />
+          <span>min</span>
+          {minTexto && (
+            <button type="button" onClick={() => setMinTexto('')} aria-label="Quitar el tiempo"
+              className="rounded p-0.5 text-slate-400 hover:text-white"><X className="h-3 w-3" aria-hidden /></button>
+          )}
+        </label>
+      )}
       {/* Orden (rúbrica E13-E15): plegable, con el criterio activo a la vista. */}
       <div>
         <button type="button" onClick={() => setOrdenAbierto((a) => !a)} aria-expanded={ordenAbierto}
@@ -390,7 +399,7 @@ export const ListaFlota: React.FC<{
         )}
       </div>
       <Pie cantidad={ordenados.length} total={vehicles.length} pagina={pag.pagina} paginas={pag.paginas} onPagina={pag.setPagina}
-        onLimpiar={hayFiltros ? () => { setTexto(''); setTipos([]); setEstados([]); setReferencia(null); setSentidos([]); setRangos([]); } : undefined} />
+        onLimpiar={hayFiltros ? () => { setTexto(''); setTipos([]); setEstados([]); setReferencia(null); setSentidos([]); setMinTexto(''); } : undefined} />
       </Cabecera>
       <ul className="space-y-1" onMouseEnter={() => setPunteroEnLista(true)} onMouseLeave={() => setPunteroEnLista(false)}>
         {lista.map((v) => (v.id === selectedId
@@ -438,308 +447,86 @@ const FilaVehiculo: React.FC<{ v: Vehicle; dato?: { texto: string; title: string
   );
 };
 
-/* ─────────────────────────────── Rutas ─────────────────────────────── */
+/* ─────────────────────────────── Pedidos ─────────────────────────────── */
 
 const ENTREGADO = { valor: 'delivered', hex: '#3B82F6', label: 'Entregado' };
-const HEX_PEDIDO: Record<string, string> = Object.fromEntries([...PEDIDOS, ENTREGADO].map((p) => [p.valor, p.hex]));
+const ESTADOS_PEDIDO = [...PEDIDOS, ENTREGADO];
+const HEX_PEDIDO: Record<string, string> = Object.fromEntries(ESTADOS_PEDIDO.map((p) => [p.valor, p.hex]));
+const ORDEN_ESTADO_PEDIDO: Record<string, number> = { collapsed: 0, delayed: 1, at_risk: 2, on_time: 3, delivered: 4 };
 
-const ESTADOS_RUTA: Array<{ valor: EstadoRuta; label: string; clase: string; punto: string }> = [
-  { valor: 'EN_EJECUCION', label: 'En curso', clase: 'border-sky-500/50 bg-sky-950/60 text-sky-300', punto: 'bg-sky-400' },
-  { valor: 'PLANIFICADA', label: 'Planificada', clase: 'border-slate-600 bg-slate-800 text-slate-300', punto: 'bg-slate-400' },
-  { valor: 'FINALIZADA', label: 'Finalizada', clase: 'border-emerald-500/50 bg-emerald-950/60 text-emerald-300', punto: 'bg-emerald-400' },
-  { valor: 'REEMPLAZADA', label: 'Reemplazada', clase: 'border-amber-500/50 bg-amber-950/60 text-amber-300', punto: 'bg-amber-400' },
-];
-const META_RUTA = Object.fromEntries(ESTADOS_RUTA.map((e) => [e.valor, e])) as Record<EstadoRuta, (typeof ESTADOS_RUTA)[number]>;
-const ORDEN_RUTA: Record<EstadoRuta, number> = { EN_EJECUCION: 0, PLANIFICADA: 1, FINALIZADA: 2, REEMPLAZADA: 3 };
-
-const salidaRutaMs = (r: RutaVista) => (r.horaSalida ? parseBackendSimulatedTime(r.horaSalida) : undefined);
-const idCorto = (id: string) => (id.length > 8 ? `#${id.slice(-6)}` : `#${id}`);
-
-/**
- * Rutas para seguir sus pedidos: una tarjeta por ruta (vehículo, estado, salida y avance) que se
- * despliega con sus pedidos en orden de entrega. Las rutas finalizadas salen de la memoria del
- * navegador (ver useRutasVistas). Elegir un pedido (aquí o en el mapa) abre su ruta y su ficha.
- */
-export const ListaRutas: React.FC<{
-  rutas: RutaVista[];
+export const ListaPedidos: React.FC<{
   orders: Order[];
-  vehicles: Vehicle[];
-  selectedOrderId: string | null;
-  onSelectOrder: (id: string | null) => void;
+  /** Total de la ejecución (incluye los que ya no se cargan en el navegador). */
+  total: number;
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
   marcaVisibleMs: number | null;
   enServicio: Set<string>;
-  /** Ficha completa del pedido elegido (se despliega en su lugar). */
-  renderPedidoSeleccionado: (o: Order) => React.ReactNode;
-  /** Abre la tabla completa de pedidos (para los que aún no tienen ruta). */
+  renderSeleccionado: (o: Order) => React.ReactNode;
+  /** Abre la tabla completa de pedidos. */
   onAbrirTabla: () => void;
-  /** Ruta elegida (aquí o con un clic en su línea del mapa): se resalta en ambos lados. */
-  selectedRouteId: string | null;
-  onSelectRoute: (ruta: RutaVista | null) => void;
-}> = ({ rutas, orders, vehicles, selectedOrderId, onSelectOrder, marcaVisibleMs, enServicio, renderPedidoSeleccionado, onAbrirTabla, selectedRouteId, onSelectRoute }) => {
+}> = ({ orders, total, selectedId, onSelect, marcaVisibleMs, enServicio, renderSeleccionado, onAbrirTabla }) => {
   const [texto, setTexto] = useState('');
-  const [estados, setEstados] = useState<EstadoRuta[]>([]);
-  const [abiertas, setAbiertas] = useState<Set<string>>(new Set());
-
-  const pedidoPorId = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
-  const vehiculoDe = useCallback(
-    (id: string) => vehicles.find((v) => v.id === id || v.code === id),
-    [vehicles],
-  );
-
-  // Sin pedidos no hay nada que seguir (el backend manda rutas vacías de vehículos sin carga).
-  // Estado al instante del mapa: el backend marca la ruta FINALIZADA al empezar su última entrega
-  // (y la memoria, al dejar de recibirla), por delante de lo que se ve; mientras le quede un pedido
-  // sin entregar al instante visible sigue "En curso". Un pedido no cargado cuenta como entregado.
-  // Un pedido asignado a (o entregado por) OTRO vehículo pasó a otra ruta (reemplazo por avería o
-  // replanificación que el backend no siempre envía como REEMPLAZADA): ya no es de esta.
-  const reasignado = useCallback((o: Order, r: RutaVista) => {
-    const otro = o.status === 'delivered' ? o.deliveredByVehicleId : o.assignedVehicleId;
-    if (!otro) return false;
-    const v = vehiculoDe(r.vehiculoId);
-    return ![r.vehiculoId, v?.id, v?.code].includes(otro);
-  }, [vehiculoDe]);
-
-  const ordenadas = useMemo(() => rutas.filter((r) => r.secuenciaEntrega.length > 0).map((r): RutaVista => {
-    if (r.estado === 'REEMPLAZADA' || r.estado === 'PLANIFICADA') return r;
-    const pendiente = r.secuenciaEntrega.some((id) => {
-      const o = pedidoPorId.get(id);
-      return o !== undefined && o.status !== 'delivered' && !reasignado(o, r);
-    });
-    return { ...r, estado: pendiente ? 'EN_EJECUCION' : 'FINALIZADA' };
-  }).sort((a, b) => {
-    const d = ORDEN_RUTA[a.estado] - ORDEN_RUTA[b.estado];
-    if (d) return d;
-    const sa = salidaRutaMs(a) ?? 0;
-    const sb = salidaRutaMs(b) ?? 0;
-    // En curso y planificadas: la que sale antes primero; terminadas: la más reciente primero.
-    return a.estado === 'EN_EJECUCION' || a.estado === 'PLANIFICADA' ? sa - sb : sb - sa;
-  }), [rutas, pedidoPorId, reasignado]);
-
-  // Ruta del pedido elegido: la que de verdad lo lleva (no una de la que fue reasignado).
-  const rutaDelElegido = useMemo(() => {
-    if (!selectedOrderId) return undefined;
-    const con = ordenadas.filter((r) => r.secuenciaEntrega.includes(selectedOrderId));
-    const o = pedidoPorId.get(selectedOrderId);
-    return con.find((r) => r.estado !== 'REEMPLAZADA' && !(o && reasignado(o, r))) ?? con[0];
-  }, [ordenadas, selectedOrderId, pedidoPorId, reasignado]);
-  useEffect(() => {
-    if (rutaDelElegido) setAbiertas((s) => (s.has(rutaDelElegido.idRuta) ? s : new Set(s).add(rutaDelElegido.idRuta)));
-    // Solo al elegir otro pedido: cerrar su ruta a mano no debe reabrirla en cada lote.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedOrderId, rutaDelElegido?.idRuta]);
-
-  // Ruta elegida: se abre (también si se eligió en el mapa).
-  const rutaElegida = useMemo(
-    () => (selectedRouteId ? ordenadas.find((r) => r.idRuta === selectedRouteId) : undefined),
-    [ordenadas, selectedRouteId],
-  );
-  useEffect(() => {
-    if (selectedRouteId) setAbiertas((s) => (s.has(selectedRouteId) ? s : new Set(s).add(selectedRouteId)));
-  }, [selectedRouteId]);
-  const enFoco = rutaElegida ?? rutaDelElegido;
-
+  const [estados, setEstados] = useState<OrderStatus[]>([]);
   const q = texto.trim().toLowerCase();
-  const porTexto = useMemo(() => (q ? ordenadas.filter((r) => {
-    const v = vehiculoDe(r.vehiculoId);
-    if (r.idRuta.toLowerCase().includes(q) || r.vehiculoId.toLowerCase().includes(q) || v?.code.toLowerCase().includes(q)) return true;
-    return r.secuenciaEntrega.some((id) => {
-      const o = pedidoPorId.get(id);
-      return id.toLowerCase().includes(q) || o?.code.toLowerCase().includes(q) || (o?.clientId ?? '').toLowerCase().includes(q);
-    });
-  }) : ordenadas), [ordenadas, q, vehiculoDe, pedidoPorId]);
+  const porTexto = useMemo(
+    () => (q ? orders.filter((o) => o.code.toLowerCase().includes(q) || o.id.toLowerCase().includes(q)
+      || (o.clientId ?? '').toLowerCase().includes(q)) : orders),
+    [orders, q],
+  );
   const nEstado = useMemo(() => {
     const c: Record<string, number> = {};
-    porTexto.forEach((r) => { c[r.estado] = (c[r.estado] ?? 0) + 1; });
+    porTexto.forEach((o) => { c[o.status] = (c[o.status] ?? 0) + 1; });
     return c;
   }, [porTexto]);
-  const filtradas = useMemo(
-    () => porTexto.filter((r) => estados.length === 0 || estados.includes(r.estado)),
-    [porTexto, estados],
-  );
+  // Lo urgente primero (vencidos, en riesgo, a tiempo por límite) y los entregados al final.
+  const filtrados = useMemo(() => porTexto
+    .filter((o) => estados.length === 0 || estados.includes(o.status))
+    .sort((a, b) => (ORDEN_ESTADO_PEDIDO[a.status] ?? 9) - (ORDEN_ESTADO_PEDIDO[b.status] ?? 9)
+      || (a.status === 'delivered'
+        ? (b.deliveredSimMs ?? 0) - (a.deliveredSimMs ?? 0)
+        : (a.deadlineSimMs ?? 0) - (b.deadlineSimMs ?? 0))), [porTexto, estados]);
   const hayFiltros = Boolean(q || estados.length);
-  const pag = usePaginas(filtradas, (r) => r.idRuta, enFoco?.idRuta ?? null, `${q}|${estados.join()}`);
-  // Lo elegido (ruta o la ruta del pedido) siempre aparece, aunque los filtros lo dejen fuera.
-  const lista = enFoco && !pag.visibles.some((r) => r.idRuta === enFoco.idRuta) ? [enFoco, ...pag.visibles] : pag.visibles;
-
-  // Pendientes que ninguna ruta vigente lleva todavía.
-  const sinRuta = useMemo(() => {
-    const enRuta = new Set<string>();
-    rutas.forEach((r) => { if (r.estado !== 'REEMPLAZADA') r.secuenciaEntrega.forEach((id) => enRuta.add(id)); });
-    return orders.filter((o) => o.status !== 'delivered' && !enRuta.has(o.id));
-  }, [rutas, orders]);
-  const elegidoSinRuta = selectedOrderId && !rutaDelElegido ? pedidoPorId.get(selectedOrderId) : undefined;
-
-  // Clic en la tarjeta: la abre y la elige (se resalta en el mapa); sobre la elegida, la cierra
-  // y quita la selección.
-  const alternarRuta = (r: RutaVista) => {
-    const cerrar = abiertas.has(r.idRuta) && (selectedRouteId === r.idRuta || selectedRouteId === null);
-    setAbiertas((s) => {
-      const n = new Set(s);
-      if (cerrar) n.delete(r.idRuta); else n.add(r.idRuta);
-      return n;
-    });
-    onSelectRoute(cerrar ? null : r);
-  };
+  const pag = usePaginas(filtrados, (o) => o.id, selectedId, `${q}|${estados.join()}`);
+  const elegido = selectedId ? orders.find((o) => o.id === selectedId) : undefined;
+  const lista = elegido && !pag.visibles.includes(elegido) ? [elegido, ...pag.visibles] : pag.visibles;
 
   return (
     <div className="space-y-2">
       <Cabecera>
-        <div className="flex gap-1.5">
-          <Buscador valor={texto} onCambio={setTexto} placeholder="Buscar ruta, vehículo o pedido"
-            onEnter={() => { if (filtradas[0]) alternarRuta(filtradas[0]); }} />
-          <BotonTabla onClick={onAbrirTabla} nombre="Abrir la tabla completa de pedidos" />
-        </div>
-        <div className="flex flex-wrap gap-1">
-          {ESTADOS_RUTA.map((e) => (
-            <Filtro key={e.valor} activo={estados.includes(e.valor)} onClick={() => setEstados((l) => alternar(l, e.valor))}
-              title={e.label} cantidad={nEstado[e.valor] ?? 0}>
-              <span className={`h-1.5 w-1.5 rounded-full ${e.punto}`} aria-hidden />
-              {e.label}
-            </Filtro>
-          ))}
-        </div>
-        <Pie cantidad={filtradas.length} total={ordenadas.length}pagina={pag.pagina} paginas={pag.paginas} onPagina={pag.setPagina}
-          onLimpiar={hayFiltros ? () => { setTexto(''); setEstados([]); } : undefined} />
-      </Cabecera>
-
-      {elegidoSinRuta && renderPedidoSeleccionado(elegidoSinRuta)}
-
-      {ordenadas.length === 0 && (
-        <p className="px-1 text-[11px] italic text-slate-500">Aún no hay rutas en esta ejecución.</p>
-      )}
-
-      <ul className="space-y-1.5">
-        {lista.map((r) => (
-          <TarjetaRuta key={r.idRuta} ruta={r} vehiculo={vehiculoDe(r.vehiculoId)} pedidoPorId={pedidoPorId}
-            abierta={abiertas.has(r.idRuta)} onAlternar={() => alternarRuta(r)} seleccionada={r.idRuta === selectedRouteId}
-            selectedOrderId={selectedOrderId} onSelectOrder={onSelectOrder} marcaVisibleMs={marcaVisibleMs}
-            enServicio={enServicio} renderPedidoSeleccionado={renderPedidoSeleccionado}
-            esReasignado={(o) => reasignado(o, r)} muestraFicha={r.idRuta === rutaDelElegido?.idRuta} />
+      <div className="flex gap-1.5">
+        <Buscador valor={texto} onCambio={setTexto} placeholder="Buscar pedido o cliente"
+          onEnter={() => { if (filtrados[0]) onSelect(filtrados[0].id); }} />
+        <BotonTabla onClick={onAbrirTabla} nombre="Abrir la tabla completa de pedidos" />
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {ESTADOS_PEDIDO.map((p) => (
+          <Filtro key={p.valor} activo={estados.includes(p.valor as OrderStatus)}
+            onClick={() => setEstados((l) => alternar(l, p.valor as OrderStatus))}
+            title={p.label} cantidad={nEstado[p.valor] ?? 0}>
+            {p.valor === 'delivered'
+              ? <PackageCheck className="h-3 w-3" style={{ color: p.hex }} aria-hidden />
+              : <MapPin className="h-3 w-3" fill={p.hex} color="#ffffff" strokeWidth={1.8} aria-hidden />}
+            {p.label}
+          </Filtro>
         ))}
+      </div>
+      <Pie cantidad={filtrados.length} total={total} pagina={pag.pagina} paginas={pag.paginas} onPagina={pag.setPagina}
+        onLimpiar={hayFiltros ? () => { setTexto(''); setEstados([]); } : undefined} />
+      </Cabecera>
+      <ul className="space-y-1">
+        {lista.map((o) => (o.id === selectedId
+          ? <li key={o.id}>{renderSeleccionado(o)}</li>
+          : <FilaPedido key={o.id} o={o} onSelect={() => onSelect(o.id)} marcaVisibleMs={marcaVisibleMs}
+            servicio={enServicio.has(o.id)} />))}
       </ul>
-
-      {sinRuta.length > 0 && (
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-slate-700 px-2.5 py-2 text-[11px] text-slate-400">
-          <span><strong className="font-mono-code text-slate-200">{sinRuta.length}</strong> pedido{sinRuta.length === 1 ? '' : 's'} pendiente{sinRuta.length === 1 ? '' : 's'} sin ruta aún</span>
-          <button type="button" onClick={onAbrirTabla} className="inline-flex items-center gap-1 font-semibold text-cyan-400 hover:text-cyan-300">
-            Ver en tabla <ArrowRight className="h-3 w-3" aria-hidden />
-          </button>
-        </div>
-      )}
     </div>
   );
 };
 
-const TarjetaRuta: React.FC<{
-  ruta: RutaVista;
-  vehiculo: Vehicle | undefined;
-  pedidoPorId: Map<string, Order>;
-  abierta: boolean;
-  onAlternar: () => void;
-  selectedOrderId: string | null;
-  onSelectOrder: (id: string | null) => void;
-  marcaVisibleMs: number | null;
-  enServicio: Set<string>;
-  renderPedidoSeleccionado: (o: Order) => React.ReactNode;
-  /** El pedido pasó a la ruta de otro vehículo. */
-  esReasignado: (o: Order) => boolean;
-  /** Esta es la ruta que lleva al pedido elegido: su ficha se despliega aquí (y solo aquí). */
-  muestraFicha: boolean;
-  /** Ruta elegida: resaltada aquí y en el mapa. */
-  seleccionada: boolean;
-}> = ({ ruta, vehiculo, pedidoPorId, abierta, onAlternar, selectedOrderId, onSelectOrder, marcaVisibleMs, enServicio, renderPedidoSeleccionado, esReasignado, muestraFicha, seleccionada }) => {
-  // Elegida desde el mapa: se trae a la vista.
-  const tarjetaRef = useRef<HTMLLIElement>(null);
-  useEffect(() => {
-    if (seleccionada) tarjetaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, [seleccionada]);
-  const meta = META_RUTA[ruta.estado];
-  const total = ruta.secuenciaEntrega.length;
-  const entregados = ruta.secuenciaEntrega.filter((id) => {
-    const o = pedidoPorId.get(id);
-    return o?.status === 'delivered' && !esReasignado(o);
-  }).length;
-  const pct = total > 0 ? Math.round((entregados / total) * 100) : 0;
-  const salida = salidaRutaMs(ruta);
-  const reemplazada = ruta.estado === 'REEMPLAZADA';
-  // Próxima parada: el primer pedido sin entregar (y aún suyo) de una ruta en curso.
-  const proximoId = ruta.estado === 'EN_EJECUCION'
-    ? ruta.secuenciaEntrega.find((id) => {
-      const o = pedidoPorId.get(id);
-      return o !== undefined && o.status !== 'delivered' && !esReasignado(o);
-    })
-    : undefined;
-  const Tipo = vehiculo ? ICONO_TIPO[vehiculo.type] : Route;
-  const contieneElegido = muestraFicha;
-
-  return (
-    <li ref={tarjetaRef} className={`overflow-hidden rounded-xl border ${
-      seleccionada ? 'border-cyan-400 ring-2 ring-cyan-400/50' : contieneElegido ? 'border-blue-500/70' : 'border-slate-800'
-    } bg-slate-900/60`}>
-      <div
-        role="button"
-        tabIndex={0}
-        aria-expanded={abierta}
-        onClick={onAlternar}
-        onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onAlternar(); } }}
-        className="cursor-pointer px-2.5 py-2 transition hover:bg-slate-800/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400"
-      >
-        <div className="flex items-center gap-2">
-          <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform ${abierta ? '' : '-rotate-90'}`} aria-hidden />
-          <Tipo className="h-3.5 w-3.5 shrink-0 text-slate-300" aria-hidden />
-          <span className="font-mono-code text-xs font-bold text-white">{vehiculo?.code ?? ruta.vehiculoId}</span>
-          <span className="truncate font-mono-code text-[10px] text-slate-500" title={`Ruta ${ruta.idRuta}`}>{idCorto(ruta.idRuta)}</span>
-          <span className={`ml-auto shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${meta.clase}`}>{meta.label}</span>
-          {vehiculo && <BotonVer x={vehiculo.position.x} y={vehiculo.position.y} nombre={vehiculo.code} />}
-        </div>
-        <div className="mt-1.5 flex items-center gap-2 pl-5 text-[10px] text-slate-400">
-          <span className="shrink-0" title={salida === undefined ? 'Sin hora de salida' : 'Salida del almacén'}>
-            <Clock className="mr-0.5 inline h-3 w-3 align-[-2px]" aria-hidden />
-            {salida === undefined ? '--:--' : horaCorta(salida)}
-          </span>
-          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800" aria-hidden>
-            <div className={`h-full rounded-full ${reemplazada ? 'bg-amber-500/70' : 'bg-emerald-500'}`} style={{ width: `${pct}%` }} />
-          </div>
-          <span className="shrink-0 font-mono-code text-slate-300" title="Pedidos entregados / pedidos de la ruta">{entregados}/{total}</span>
-        </div>
-      </div>
-
-      {abierta && (
-        <ol className="space-y-1 border-t border-slate-800 px-2 py-2">
-          {ruta.secuenciaEntrega.map((id, i) => {
-            const o = pedidoPorId.get(id);
-            if (o && o.id === selectedOrderId && muestraFicha) return <li key={id}>{renderPedidoSeleccionado(o)}</li>;
-            return (
-              <ParadaRuta key={id} n={i + 1} id={id} o={o} proximo={id === proximoId} reasignado={o !== undefined && (reemplazada || esReasignado(o))}
-                servicio={enServicio.has(id)} marcaVisibleMs={marcaVisibleMs} onSelect={() => onSelectOrder(id)} />
-            );
-          })}
-        </ol>
-      )}
-    </li>
-  );
-};
-
-const ParadaRuta: React.FC<{
-  n: number;
-  id: string;
-  o: Order | undefined;
-  proximo: boolean;
-  reasignado: boolean;
-  servicio: boolean;
-  marcaVisibleMs: number | null;
-  onSelect: () => void;
-}> = ({ n, id, o, proximo, reasignado, servicio, marcaVisibleMs, onSelect }) => {
-  if (!o) {
-    return (
-      <li className="flex items-center gap-2 rounded-lg px-2 py-1 text-[10px] text-slate-500" title="El pedido ya no está cargado en el navegador">
-        <span className="w-4 shrink-0 text-right font-mono-code">{n}</span>
-        <span className="min-w-0 flex-1 truncate font-mono-code">{id}</span>
-        <span className="italic">no cargado</span>
-      </li>
-    );
-  }
-  const entregado = o.status === 'delivered';
+const FilaPedido: React.FC<{ o: Order; onSelect: () => void; marcaVisibleMs: number | null; servicio: boolean }> = (
+  { o, onSelect, marcaVisibleMs, servicio },
+) => {
   const hex = HEX_PEDIDO[o.status] ?? '#3B82F6';
   const ms = o.deadlineSimMs !== undefined && marcaVisibleMs != null ? o.deadlineSimMs - marcaVisibleMs : undefined;
   return (
@@ -749,28 +536,17 @@ const ParadaRuta: React.FC<{
         tabIndex={0}
         onClick={onSelect}
         onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(); } }}
-        className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-1 transition hover:border-slate-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400 ${
-          proximo ? 'border-sky-500/60 bg-sky-950/40' : 'border-transparent'
-        } ${entregado ? 'opacity-70' : ''}`}
+        className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/60 px-2 py-1.5 transition hover:border-slate-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400"
       >
-        <span className="w-4 shrink-0 text-right font-mono-code text-[10px] text-slate-500">{n}</span>
-        {entregado
+        {o.status === 'delivered'
           ? <PackageCheck className="h-3.5 w-3.5 shrink-0" style={{ color: hex }} aria-hidden />
           : <MapPin className="h-3.5 w-3.5 shrink-0" fill={hex} color="#ffffff" strokeWidth={1.8} aria-hidden />}
         <span className="min-w-0 flex-1 truncate font-mono-code text-xs font-semibold text-white" title={o.code}>{o.code}</span>
-        {proximo && <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide text-sky-300">Próximo</span>}
+        <span className="shrink-0 font-mono-code text-[10px] text-slate-400" title="Paquetes">{o.quantity ?? 0} paq.</span>
         <span className="w-20 shrink-0 text-right font-mono-code text-[10px]">
-          {entregado && !reasignado ? (
-            <span className="text-blue-300" title="Hora de entrega">
-              {o.deliveredSimMs !== undefined ? `✓ ${horaCorta(o.deliveredSimMs)}` : '✓'}
-            </span>
-          ) : reasignado ? (
-            <span className="text-amber-300" title={o.assignedVehicleId ? `Pasó a otra ruta (${o.assignedVehicleId})` : 'Pasó a otra ruta'}>Reasignado</span>
-          ) : servicio ? (
-            <span className="text-emerald-300" title="Su vehículo ya llegó">En servicio</span>
-          ) : (
-            <Faltan variante="panel" status={o.status} ms={ms} />
-          )}
+          {servicio && o.status !== 'delivered'
+            ? <span className="text-emerald-300" title="Su vehículo ya llegó">En servicio</span>
+            : <Faltan variante="panel" status={o.status} ms={ms} />}
         </span>
         <BotonVer x={o.destination.x} y={o.destination.y} nombre={o.code} />
       </div>

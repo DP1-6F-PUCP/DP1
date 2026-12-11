@@ -106,7 +106,7 @@ export const RouteMap: React.FC<RouteMapProps> = ({
     }
   };
 
-  // Clic en la línea de un vehículo: elige su ruta en curso (la pestaña Rutas la abre).
+  // Clic en la línea de un vehículo: elige su ruta en curso.
   const handleRouteClick = (routeId: string) => {
     const ruta = routes.find((r) => r.id === routeId);
     if (!ruta) return;

@@ -23,7 +23,7 @@ export interface MapLayersState {
   warehouses: boolean;
 }
 
-/** Ruta elegida en la pestaña Rutas o en el mapa: lo que el mapa necesita para resaltarla. */
+/** Ruta elegida en el mapa: lo que el mapa necesita para resaltarla. */
 export interface RutaSeleccionada {
   id: string;
   /** vehiculoId de la ruta (id o código de la unidad). */
@@ -80,7 +80,7 @@ interface MapState {
   irAVehiculoDePedido: (vehicleId: string, orderId: string) => void;
   setSelectedWarehouseId: (id: string | null) => void;
   setSelectedRouteId: (id: string | null) => void;
-  /** Elige una ruta (panel o mapa): la resalta en el mapa y la abre en la pestaña Rutas. */
+  /** Elige una ruta en el mapa y la resalta. */
   seleccionarRuta: (ruta: RutaSeleccionada | null) => void;
   setRutasDelPedido: (rutas: RutaSeleccionada[]) => void;
   setSelectedOrderId: (id: string | null) => void;

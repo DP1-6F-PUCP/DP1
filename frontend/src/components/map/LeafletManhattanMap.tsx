@@ -193,7 +193,7 @@ export interface LeafletManhattanMapProps {
   selectedWarehouseId?: string | null;
   selectedBlockId?: string | null;
   selectedOrderId?: string | null;
-  /** Ruta elegida (pestaña Rutas o clic en su línea): se dibuja completa y sus pines se numeran. */
+  /** Ruta elegida (clic en su línea): se dibuja completa y sus pines se numeran. */
   rutaSeleccionada?: RutaSeleccionada | null;
   /** Rutas que siguen los productos del envío elegido: se dibujan todas (las recorridas, punteadas). */
   rutasDelPedido?: RutaSeleccionada[];
@@ -937,7 +937,7 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
       lineasVigentes.add(vehicle.id);
       if (carriesSelectedOrder || esRutaElegida) routeLine.bringToFront();
 
-      // Clic en la línea: elige la ruta en curso del vehículo (y la abre en la pestaña Rutas).
+      // Clic en la línea: elige la ruta en curso del vehículo.
       if (activeRoute) routeIdPorLineaRef.current.set(vehicle.id, activeRoute.id);
       else routeIdPorLineaRef.current.delete(vehicle.id);
       let hit = routeHitLinesRef.current.get(vehicle.id);
@@ -952,7 +952,7 @@ export const LeafletManhattanMap: React.FC<LeafletManhattanMapProps> = ({
         });
         // Contenido leído al abrir: el efecto corre en cada cambio de nodo y no debe rehacerlo.
         hit.bindTooltip(() => (routeIdPorLineaRef.current.has(vehicleId)
-          ? `Ruta de <strong>${codigo}</strong> · clic para seguir sus pedidos`
+          ? `Ruta de <strong>${codigo}</strong> · clic para resaltarla`
           : `<strong>${codigo}</strong>`), { sticky: true, opacity: 0.95 });
         routeHitLinesRef.current.set(vehicle.id, hit);
       }

@@ -21,10 +21,9 @@ import {
   Navigation,
   Box,
   PackageCheck,
-  Route as RouteIcon,
 } from 'lucide-react';
 import { pedidosEnServicio } from '../utils/estadoPedidos';
-import { BotonVer, ListaFlota, ListaRutas } from './ListasPanel';
+import { BotonVer, ListaFlota, ListaPedidos } from './ListasPanel';
 import { useRutasVistas, type RutaVista } from '../utils/rutasVistas';
 import { useEstadoVisual } from '../engine/useEstadoVisual';
 import { useEscenario } from '../features/escenario/hooks/useEscenario';
@@ -216,10 +215,9 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
   const pedidoOrigenId = useMapStore((s) => s.pedidoOrigenId);
   const irAVehiculoDePedido = useMapStore((s) => s.irAVehiculoDePedido);
   const selectedRouteId = useMapStore((s) => s.selectedRouteId);
-  const seleccionarRuta = useMapStore((s) => s.seleccionarRuta);
   // Pedidos en servicio (su vehículo ya llegó): no pueden vencer; mismo criterio que Pedidos.
   const enServicio = useMemo(() => pedidosEnServicio(orders, vehicles), [orders, vehicles]);
-  // Rutas para la pestaña Rutas: las del lote visible más las finalizadas que ya se vieron (el
+  // Rutas para resaltar en el mapa: las del lote visible más las finalizadas que ya se vieron (el
   // backend deja de enviarlas). El panel sigue montado al cambiar de página durante la operación.
   const rutasVistas = useRutasVistas(estadoRaw?.rutas, estadoRaw?.idEjecucion ?? ejecucion?.idEjecucion);
   // Sentido, minutos a destino/origen y horas de salida/llegada para filtrar y ordenar la lista de flota.
@@ -315,7 +313,7 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
     llevarALaVista(() => orderCardRefs.current.get(selectedOrderId));
   }, [selectedOrderId, isCollapsed, onToggleCollapse, llevarALaVista]);
 
-  // Ruta ya recorrida, al instante del mapa (mismo criterio que la pestaña Rutas): reemplazada, o
+  // Ruta ya recorrida, al instante del mapa: reemplazada, o
   // sin pedidos pendientes que sigan siendo suyos. El estado del backend no basta: marca FINALIZADA
   // al empezar la última entrega, antes de que el mapa la muestre.
   const rutaRecorrida = useCallback((ruta: RutaVista) => {
@@ -364,18 +362,16 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
     useMapStore.getState().setRutasDelPedido(rutas);
   }, [selectedOrderId, rutasVistas, aRutaSeleccionada]);
 
-  // Ruta elegida en el mapa (clic en su línea): abre la pestaña Rutas, que la despliega y la trae a
-  // la vista, y completa su camino con lo que guarda el panel (el mapa solo tiene el tramo que falta).
+  // Ruta elegida en el mapa (clic en su línea): completa su camino con lo que guarda el panel (el
+  // mapa solo tiene el tramo que falta). No cambia de pestaña: se resalta en el propio mapa.
   const previousSelectedRouteId = useRef<string | null>(null);
   useEffect(() => {
     const cambio = previousSelectedRouteId.current !== selectedRouteId;
     previousSelectedRouteId.current = selectedRouteId;
     if (!selectedRouteId || !cambio) return;
-    setActiveTab('shipments');
-    if (isCollapsed) onToggleCollapse();
     const ruta = rutasVistas.find((r) => r.idRuta === selectedRouteId);
     if (ruta) useMapStore.setState({ rutaSeleccionada: aRutaSeleccionada(ruta) });
-  }, [selectedRouteId, isCollapsed, onToggleCollapse, rutasVistas, aRutaSeleccionada]);
+  }, [selectedRouteId, rutasVistas, aRutaSeleccionada]);
 
   const currentSimulationMinute = estadoRaw?.marcaTiempoActual && ejecucion?.fechaInicioSimulada
     ? Math.max(
@@ -492,7 +488,7 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
         {(
           /* VISTA EXPANDIDA */
           <div className="flex-1 flex flex-col overflow-hidden">
-            {/* Selector de Pestañas: Operación | Flota | Envíos */}
+            {/* Selector de Pestañas: Almacén | Flota | Pedidos */}
             <div className="flex items-center px-3 pt-2.5 pb-2 border-b border-[var(--color-sidebar-border)] bg-[var(--color-sidebar-background)] gap-2 shrink-0">
               <button
                 type="button"
@@ -530,8 +526,8 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
                     : 'bg-slate-800/60 text-slate-400 hover:text-slate-200 hover:bg-slate-800 border border-slate-700/50'
                 }`}
               >
-                <RouteIcon className="h-3.5 w-3.5" />
-                <span>Rutas</span>
+                <Package className="h-3.5 w-3.5" />
+                <span>Pedidos</span>
               </button>
               <button
                 type="button"
@@ -547,18 +543,16 @@ export const SidebarRight: React.FC<SidebarRightProps> = ({
 
             {/* CUERPO CONTEXTUAL CON SCROLL */}
             <div className="flex-1 overflow-y-auto p-3 space-y-3.5 text-xs bg-[var(--color-sidebar-background)]">
-              {/* PESTAÑA: RUTAS (clave 'shipments' por compatibilidad con mapStore.abrirPanel) */}
+              {/* PESTAÑA: PEDIDOS (clave 'shipments' por compatibilidad con mapStore.abrirPanel) */}
               {activeTab === 'shipments' ? (
                 <div className="space-y-3 fade-in">
-                  {/* Rutas con sus pedidos en orden de entrega; el pedido elegido, aquí o en el mapa,
-                      abre su ruta y se despliega con su ficha. La tabla completa vive en Pedidos. */}
+                  {/* Lista rápida (búsqueda y filtros); el pedido elegido, aquí o en el mapa, se
+                      despliega con su ficha. La tabla completa vive en la página Pedidos. */}
                     <div className="space-y-2.5">
-                      <ListaRutas rutas={rutasVistas} orders={orders} vehicles={vehicles} selectedOrderId={selectedOrderId}
-                        onSelectOrder={(id) => setSelectedOrderId(id)} marcaVisibleMs={marcaVisibleMs} enServicio={enServicio}
+                      <ListaPedidos orders={orders} total={orders.length + ordersOmitted} selectedId={selectedOrderId}
+                        onSelect={(id) => setSelectedOrderId(id)} marcaVisibleMs={marcaVisibleMs} enServicio={enServicio}
                         onAbrirTabla={() => navigate(rutaPedidos())}
-                        selectedRouteId={selectedRouteId}
-                        onSelectRoute={(ruta) => seleccionarRuta(ruta && aRutaSeleccionada(ruta))}
-                        renderPedidoSeleccionado={(seleccionado) => [seleccionado].map((order) => {
+                        renderSeleccionado={(seleccionado) => [seleccionado].map((order) => {
                         const status = shipmentStatus[order.status];
                         const warehouse = warehouses.find((item) => item.id === order.warehouseOriginId) ?? warehouses.find((item) => item.id === 'central') ?? warehouses[0];
                         const entregado = order.status === 'delivered';
