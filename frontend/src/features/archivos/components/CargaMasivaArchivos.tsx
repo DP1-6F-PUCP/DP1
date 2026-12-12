@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { AlertCircle, CheckCircle2, FileText, Layers, Loader2, Package, RotateCcw, Trash2, Upload, Wrench, X, Zap } from 'lucide-react';
+import { AlertCircle, Ban, CheckCircle2, FileText, Layers, Loader2, Package, PackagePlus, RotateCcw, Trash2, Upload, Wrench, X, Zap } from 'lucide-react';
 import { CategoriaArchivo, useSubidaArchivos } from '../hooks/useSubidaArchivos';
 import type { ArchivoCargadoDTO } from '../../../types/backend';
 // Mismas piezas visuales que el resto de Configuración (antes se duplicaban aquí).
 import { BORDE, cuenta, TEXTO_FUERTE, TEXTO_TENUE } from '../../configuracion/components/ui';
+import { CrearPedidoModal } from '../../pedidos/components/CrearPedidoModal';
+import { CrearBloqueoModal } from '../../bloqueos/components/CrearBloqueoModal';
 
 /**
  * Carga masiva de los archivos del caso (POST /api/files/orders | blocked-streets | maintenance).
@@ -60,6 +62,9 @@ export const CargaMasivaArchivos: React.FC<{ enCaliente: boolean }> = ({ enCalie
     estado, cerrarEstado, isUploading, uploadingCategory, uploadProgress,
   } = useSubidaArchivos();
   const [arrastrando, setArrastrando] = useState<CategoriaArchivo | null>(null);
+  const [programarPedidoAbierto, setProgramarPedidoAbierto] = useState(false);
+  const [programarBloqueoAbierto, setProgramarBloqueoAbierto] = useState(false);
+  const [avisoProgramado, setAvisoProgramado] = useState<string | null>(null);
   // Lo que dice el servidor: subidos a mano por categoría y resumen de los precargados.
   const manuales = cargados.filter((c) => c.origen === 'MANUAL');
   const archivos: Record<CategoriaArchivo, ArchivoCargadoDTO[]> = {
@@ -115,6 +120,16 @@ export const CargaMasivaArchivos: React.FC<{ enCaliente: boolean }> = ({ enCalie
         </div>
       )}
 
+      {avisoProgramado && (
+        <div role="status" className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-100">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1 break-words">{avisoProgramado}</span>
+          <button type="button" onClick={() => setAvisoProgramado(null)} aria-label="Cerrar mensaje" className="shrink-0 rounded p-0.5 opacity-70 hover:opacity-100">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
         {TARJETAS.map(({ categoria, titulo, descripcion, ejemplo, accept, Icono, acento }) => {
           const lista = archivos[categoria];
@@ -152,6 +167,30 @@ export const CargaMasivaArchivos: React.FC<{ enCaliente: boolean }> = ({ enCalie
                   <input type="file" multiple accept={accept || undefined}className="sr-only" disabled={isUploading}
                     aria-label={`Subir archivos de ${titulo.toLowerCase()}`} onChange={(e) => void subir(categoria, e)} />
                 </label>
+
+                {!enCaliente && categoria === 'orders' && (
+                  <button
+                    type="button"
+                    disabled={isUploading}
+                    onClick={() => setProgramarPedidoAbierto(true)}
+                    className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-cyan-500/50 bg-cyan-500/10 px-3 text-xs font-semibold text-cyan-800 transition hover:bg-cyan-500/20 disabled:opacity-50 dark:text-cyan-300"
+                  >
+                    <PackagePlus className="h-3.5 w-3.5" aria-hidden />
+                    Programar pedido
+                  </button>
+                )}
+
+                {!enCaliente && categoria === 'blockages' && (
+                  <button
+                    type="button"
+                    disabled={isUploading}
+                    onClick={() => setProgramarBloqueoAbierto(true)}
+                    className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 text-xs font-semibold text-amber-800 transition hover:bg-amber-500/20 disabled:opacity-50 dark:text-amber-300"
+                  >
+                    <Ban className="h-3.5 w-3.5" aria-hidden />
+                    Programar bloqueo
+                  </button>
+                )}
 
                 <div className="min-w-0">
                   <p className={`mb-1.5 text-[11px] font-semibold uppercase tracking-wide ${TEXTO_TENUE}`}>
@@ -225,6 +264,23 @@ export const CargaMasivaArchivos: React.FC<{ enCaliente: boolean }> = ({ enCalie
           </button>
         </div>
       </div>
+      <CrearPedidoModal
+        abierto={programarPedidoAbierto}
+        onCerrar={() => setProgramarPedidoAbierto(false)}
+        modo="programar"
+        permitirArchivo={false}
+        permitirMapa={false}
+        onProgramado={(msg) => setAvisoProgramado(msg)}
+      />
+
+      <CrearBloqueoModal
+        abierto={programarBloqueoAbierto}
+        onCerrar={() => setProgramarBloqueoAbierto(false)}
+        modo="programar"
+        permitirArchivo={false}
+        permitirMapa={false}
+        onProgramado={(msg) => setAvisoProgramado(msg)}
+      />
     </div>
   );
 };

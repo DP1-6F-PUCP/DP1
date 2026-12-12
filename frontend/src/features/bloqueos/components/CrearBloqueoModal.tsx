@@ -1,16 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Ban, Check, MapPin, Plus, RotateCcw, Trash2, Undo2, X } from 'lucide-react';
+import { Ban, Check, MapPin, Plus, RotateCcw, Trash2, Undo2, Upload, X } from 'lucide-react';
 import { escenariosApi } from '../../../services/escenariosApi';
+import { archivosApi } from '../../../services/archivosApi';
 import { configuracionApi } from '../../../services/configuracionApi';
 import { useScenarioStore } from '../../../store/scenarioStore';
 import { useMapStore } from '../../../store/mapStore';
 import { simulationEngine } from '../../../engine/simulationEngine';
+import { SubidaArchivoModalPanel } from '../../archivos/components/SubidaArchivoModalPanel';
+import { construirArchivoBloqueoManual } from '../../archivos/utils/generarArchivoManual';
 
 interface Props {
   abierto: boolean;
   onCerrar: () => void;
+  modo?: 'vivo' | 'programar';
+  permitirArchivo?: boolean;
+  permitirMapa?: boolean;
+  onProgramado?: (mensaje: string) => void;
 }
 
 interface NodoForm {
@@ -28,7 +35,15 @@ const ahoraSimuladoMs = () => {
   return Date.now() - new Date().getTimezoneOffset() * 60_000;
 };
 
-export const CrearBloqueoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
+export const CrearBloqueoModal: React.FC<Props> = ({
+  abierto,
+  onCerrar,
+  modo = 'vivo',
+  permitirArchivo = modo === 'vivo',
+  permitirMapa = modo === 'vivo',
+  onProgramado,
+}) => {
+  const esProgramar = modo === 'programar';
   const ejecucion = useScenarioStore((s) => s.ejecucion);
   const queryClient = useQueryClient();
   const { pathname } = useLocation();
@@ -56,9 +71,10 @@ export const CrearBloqueoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
   const [horaInicio, setHoraInicio] = useState(() => horaSimuladaDeMs(ahoraSimuladoMs()));
   const [fechaFin, setFechaFin] = useState(() => fechaSimuladaDeMs(ahoraSimuladoMs() + 2 * 3_600_000));
   const [horaFin, setHoraFin] = useState(() => horaSimuladaDeMs(ahoraSimuladoMs() + 2 * 3_600_000));
+  const [pestana, setPestana] = useState<'manual' | 'archivo'>('manual');
   const [errorLocal, setErrorLocal] = useState<string | null>(null);
 
-  const eligiendoEnMapa = abierto && modoSeleccionMapa === 'bloqueo';
+  const eligiendoEnMapa = abierto && permitirMapa && modoSeleccionMapa === 'bloqueo';
 
   useEffect(() => {
     if (!abierto) {
@@ -66,6 +82,7 @@ export const CrearBloqueoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
         limpiarBloqueoBorrador();
       }
       setErrorLocal(null);
+      setPestana('manual');
       return;
     }
     const baseMs = ahoraSimuladoMs();
@@ -74,12 +91,37 @@ export const CrearBloqueoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
     setHoraInicio(horaSimuladaDeMs(baseMs));
     setFechaFin(fechaSimuladaDeMs(finMs));
     setHoraFin(horaSimuladaDeMs(finMs));
-  }, [abierto, limpiarBloqueoBorrador]);
+    if (esProgramar) {
+      setNodos((prev) => (prev.length >= 2 ? prev : [{ x: '10', y: '10' }, { x: '20', y: '10' }]));
+    }
+  }, [abierto, esProgramar, limpiarBloqueoBorrador]);
+
+  useEffect(() => {
+    if (!abierto) return;
+    const alTecla = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopImmediatePropagation();
+        onCerrar();
+      }
+    };
+    window.addEventListener('keydown', alTecla, true);
+    return () => window.removeEventListener('keydown', alTecla, true);
+  }, [abierto, onCerrar]);
 
   const mutation = useMutation({
     mutationFn: async () => {
-      if (!ejecucion) throw new Error('No hay una ejecución activa.');
       const nodosParsed = nodos.map((n) => ({ x: Number(n.x), y: Number(n.y) }));
+      if (esProgramar) {
+        const archivo = construirArchivoBloqueoManual({
+          nodos: nodosParsed,
+          fechaInicio,
+          horaInicio,
+          fechaFin,
+          horaFin,
+        });
+        return archivosApi.cargarBloqueos(archivo);
+      }
+      if (!ejecucion) throw new Error('No hay una ejecución activa.');
       const inicioIso = programarInicio ? `${fechaInicio}T${horaInicio || '00:00'}:00Z` : undefined;
       const finIso = `${fechaFin}T${horaFin || '00:00'}:00Z`;
       return escenariosApi.crearBloqueo(ejecucion.idEjecucion, {
@@ -89,7 +131,12 @@ export const CrearBloqueoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
       });
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['estado-operacion'] });
+      if (esProgramar) {
+        void queryClient.invalidateQueries({ queryKey: ['archivos-cargados'] });
+        onProgramado?.(`Bloqueo vial programado (${fechaInicio} ${horaInicio || '00:00'} → ${fechaFin} ${horaFin || '00:00'}).`);
+      } else {
+        void queryClient.invalidateQueries({ queryKey: ['estado-operacion'] });
+      }
       setNodos([]);
       onCerrar();
     },
@@ -242,7 +289,7 @@ export const CrearBloqueoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
 
   return (
     <div
-      className="fixed inset-0 z-[2200] flex items-center justify-center bg-slate-950/60 px-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[10050] flex items-center justify-center bg-slate-950/60 px-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="titulo-crear-bloqueo"
@@ -254,7 +301,7 @@ export const CrearBloqueoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
           <h2 id="titulo-crear-bloqueo" className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-white">
             <Ban className="h-5 w-5 text-amber-600 dark:text-amber-400" aria-hidden />
-            Crear bloqueo vial
+            {esProgramar ? 'Programar bloqueo vial' : 'Crear bloqueo vial'}
           </h2>
           <button
             type="button"
@@ -267,6 +314,53 @@ export const CrearBloqueoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
           </button>
         </div>
 
+        {permitirArchivo && (
+          <div role="tablist" aria-label="Modo de registro de bloqueo" className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800/80">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={pestana === 'manual'}
+              onClick={() => setPestana('manual')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
+                pestana === 'manual'
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+              }`}
+            >
+              <Ban className="h-3.5 w-3.5" aria-hidden />
+              Manual
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={pestana === 'archivo'}
+              onClick={() => setPestana('archivo')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
+                pestana === 'archivo'
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+              }`}
+            >
+              <Upload className="h-3.5 w-3.5" aria-hidden />
+              Subir archivo
+            </button>
+          </div>
+        )}
+
+        {pestana === 'archivo' && permitirArchivo ? (
+          <div className="mt-4 space-y-4">
+            <SubidaArchivoModalPanel categoria="blockages" acento="amber" />
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={onCerrar}
+                className="h-9 rounded-lg border border-slate-300 px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        ) : (
         <form onSubmit={enviar} className="mt-4 space-y-3.5">
           <div>
             <div className="mb-2 flex items-center justify-between">
@@ -294,14 +388,16 @@ export const CrearBloqueoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={abrirSeleccionEnMapa}
-              className="mb-2.5 flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-amber-500/60 bg-amber-500/10 px-3 text-xs font-semibold text-amber-800 transition hover:bg-amber-500/20 dark:text-amber-300"
-            >
-              <MapPin className="h-4 w-4" aria-hidden />
-              {nodos.length === 0 ? 'Dibujar tramos en el mapa' : `Editar tramos en el mapa (${Math.max(0, nodos.length - 1)} tramos)`}
-            </button>
+            {permitirMapa && (
+              <button
+                type="button"
+                onClick={abrirSeleccionEnMapa}
+                className="mb-2.5 flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-amber-500/60 bg-amber-500/10 px-3 text-xs font-semibold text-amber-800 transition hover:bg-amber-500/20 dark:text-amber-300"
+              >
+                <MapPin className="h-4 w-4" aria-hidden />
+                {nodos.length === 0 ? 'Dibujar tramos en el mapa' : `Editar tramos en el mapa (${Math.max(0, nodos.length - 1)} tramos)`}
+              </button>
+            )}
 
             {nodos.length > 0 && (
               <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
@@ -360,20 +456,16 @@ export const CrearBloqueoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
             )}
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/40">
-            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
-              <input
-                type="checkbox"
-                checked={programarInicio}
-                onChange={(e) => setProgramarInicio(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
-              />
-              Programar inicio del bloqueo (si no, inicia ahora)
-            </label>
-            {programarInicio && (
-              <div className="mt-2 grid grid-cols-2 gap-2">
+          {esProgramar ? (
+            <div>
+              <span className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Inicio del bloqueo
+              </span>
+              <div className="grid grid-cols-2 gap-2">
                 <input
                   type="date"
+                  min="2026-01-01"
+                  max="2028-12-31"
                   value={fechaInicio}
                   onChange={(e) => setFechaInicio(e.target.value)}
                   aria-label="Fecha de inicio"
@@ -387,8 +479,38 @@ export const CrearBloqueoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
                   className={campo}
                 />
               </div>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={programarInicio}
+                  onChange={(e) => setProgramarInicio(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                />
+                Programar inicio del bloqueo (si no, inicia ahora)
+              </label>
+              {programarInicio && (
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <input
+                    type="date"
+                    value={fechaInicio}
+                    onChange={(e) => setFechaInicio(e.target.value)}
+                    aria-label="Fecha de inicio"
+                    className={campo}
+                  />
+                  <input
+                    type="time"
+                    value={horaInicio}
+                    onChange={(e) => setHoraInicio(e.target.value)}
+                    aria-label="Hora de inicio"
+                    className={campo}
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           <div>
             <span className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
@@ -432,10 +554,11 @@ export const CrearBloqueoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
               disabled={mutation.isPending}
               className="h-9 rounded-lg bg-amber-600 px-4 text-sm font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
             >
-              {mutation.isPending ? 'Creando…' : 'Crear bloqueo'}
+              {mutation.isPending ? (esProgramar ? 'Programando…' : 'Creando…') : (esProgramar ? 'Programar bloqueo' : 'Crear bloqueo')}
             </button>
           </div>
         </form>
+        )}
       </div>
     </div>
   );

@@ -80,17 +80,21 @@ class ReporteSimulacionTest {
             assertNotNull(reporte.ultimaPlanificacionEstable());
         } finally { servicio.detenerEjecucion(ejecucion.getIdEjecucion()); }
     }
-    @Test void diaADiaIgnoraDataPreviaYPermiteCrearPedidosYBloqueosEnVivo(@TempDir Path logs) throws Exception {
+    @Test void diaADiaIncorporaDataManualPreviaYPermiteCrearPedidosYBloqueosEnVivo(@TempDir Path logs) throws Exception {
         var servicio = servicio(logs);
-        // Carga previa que debe ignorarse al iniciar DIA_A_DIA
+        // Carga previa manual que debe incorporarse también al iniciar DIA_A_DIA
         servicio.recibirArchivo(new ArchivoEntrada("ventas.202601.txt", "01d00h00m:4,4,c1,1,1"));
         servicio.recibirArchivo(new ArchivoEntrada("bloqueos.202601.txt", "01d00h00m-01d05h00m:2,2,2,5"));
 
         var ejecucion = servicio.seleccionarEscenario(TipoEscenario.DIA_A_DIA, inicio,
                 1f, .1f, 1f, 1f, List.of());
         try {
-            assertTrue(servicio.consultarPedidos(null).isEmpty(), "DIA_A_DIA debe arrancar sin pedidos previos");
-            assertTrue(servicio.consultarEstadoOperacion().bloqueos().isEmpty(), "DIA_A_DIA debe arrancar sin bloqueos previos");
+            long limite = System.nanoTime() + 5_000_000_000L;
+            while (servicio.consultarPedidos(null).isEmpty() && System.nanoTime() < limite) {
+                Thread.sleep(10);
+            }
+            assertEquals(1, servicio.consultarPedidos(null).size(), "DIA_A_DIA debe incorporar pedidos manuales previos");
+            assertEquals(1, servicio.consultarEstadoOperacion().bloqueos().size(), "DIA_A_DIA debe incorporar bloqueos manuales previos");
 
             var pedidoPriorizado = servicio.crearPedidoEnVivo(ejecucion.getIdEjecucion(), "CLI-1", 3, 4, 2, 4);
             assertEquals("CLI-1", pedidoPriorizado.idCliente());
@@ -107,6 +111,57 @@ class ReporteSimulacionTest {
             assertEquals(4, bloqueo.secuenciaNodos().size());
         } finally {
             servicio.detenerEjecucion(ejecucion.getIdEjecucion());
+        }
+    }
+
+    @Test void flujosDeArchivosManualesYEnCalienteFuncionanEnDiaADiaYCincoDias(@TempDir Path logs) throws Exception {
+        var servicio = servicio(logs);
+        LocalDateTime fechaDic = LocalDateTime.of(2026, 12, 12, 14, 0);
+
+        // 1. Pantalla inicial: pedido y bloqueo programados con el formato exacto de generarArchivoManual.ts
+        servicio.recibirArchivo(
+                new ArchivoEntrada("pedido-manual-202612-12d14h35m-CLI-99.txt", "12d14h35m:5,5,CLI-99,3,8\n"),
+                TipoArchivo.PEDIDOS);
+        servicio.recibirArchivo(
+                new ArchivoEntrada("bloqueo-manual-202612-12d14h00m.txt", "12d14h00m-12d18h00m:2,2,2,6\n"),
+                TipoArchivo.BLOQUEOS);
+
+        var diaADia = servicio.seleccionarEscenario(TipoEscenario.DIA_A_DIA, fechaDic, 1f, .1f, 1f, 1f, List.of());
+        try {
+            long limite = System.nanoTime() + 5_000_000_000L;
+            while (servicio.consultarEstadoOperacion().bloqueos().isEmpty() && System.nanoTime() < limite) {
+                Thread.sleep(10);
+            }
+            assertEquals(1, servicio.consultarEstadoOperacion().bloqueos().size(),
+                    "El bloqueo programado antes del inicio debe entrar en DIA_A_DIA");
+
+            // 2. En caliente (DIA_A_DIA): subir archivo desde modal (pedido futuro + pedido vencido + bloqueo nuevo)
+            var resumenPedidos = servicio.recibirArchivoConResumen(
+                    new ArchivoEntrada("ventas.202612.txt",
+                            "12d14h10m:4,4,CLI-VIVO,2,4\n12d01h00m:1,1,CLI-OLD,1,4\n"),
+                    TipoArchivo.PEDIDOS);
+            assertNotNull(resumenPedidos);
+            assertEquals(1, resumenPedidos.programados());
+            assertEquals(1, resumenPedidos.anterioresAlInicio());
+
+            var resumenBloqueos = servicio.recibirArchivoConResumen(
+                    new ArchivoEntrada("202612.bloqueadas.txt", "12d14h00m-12d20h00m:3,1,3,5\n"),
+                    TipoArchivo.BLOQUEOS);
+            assertNotNull(resumenBloqueos);
+        } finally {
+            servicio.detenerEjecucion(diaADia.getIdEjecucion());
+        }
+
+        // 3. Los datos manuales previos también siguen disponibles al iniciar CINCO_DIAS
+        var cincoDias = servicio.seleccionarEscenario(TipoEscenario.CINCO_DIAS, fechaDic, 1f, .1f, 1f, 1f, List.of());
+        try {
+            long limite = System.nanoTime() + 5_000_000_000L;
+            while (servicio.consultarEstadoOperacion().bloqueos().isEmpty() && System.nanoTime() < limite) {
+                Thread.sleep(10);
+            }
+            assertTrue(servicio.consultarEstadoOperacion().bloqueos().size() >= 1);
+        } finally {
+            servicio.detenerEjecucion(cincoDias.getIdEjecucion());
         }
     }
 }

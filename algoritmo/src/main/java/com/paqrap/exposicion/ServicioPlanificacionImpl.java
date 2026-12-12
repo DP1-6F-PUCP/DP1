@@ -616,31 +616,22 @@ public class ServicioPlanificacionImpl implements ServicioPlanificacion {
 
         boolean esDiaADia = tipo == TipoEscenario.DIA_A_DIA;
 
-        List<Pedido> pedidosPendientes;
-        List<Bloqueo> bloqueosFuente;
-        List<Mantenimiento> mantenimientosFuente;
-        if (esDiaADia) {
-            pedidosPendientes = List.of();
-            bloqueosFuente = List.of();
-            mantenimientosFuente = List.of();
-        } else {
-            List<Pedido> pedidosFuente = !pedidosRecibidos.isEmpty()
-                    ? pedidosRecibidos
-                    : repositorioOperacion.obtenerPedidosManuales();
-            pedidosPendientes = pedidosFuente.stream()
-                    .map(p -> new Pedido(p.getIdPedido(), p.getIdCliente(), p.getDestino(),
-                            p.getCantidadSolicitada(), p.getHorasLimite(), p.getFechaIngreso()))
-                    .toList();
+        List<Pedido> pedidosFuente = !pedidosRecibidos.isEmpty()
+                ? pedidosRecibidos
+                : repositorioOperacion.obtenerPedidosManuales();
+        List<Pedido> pedidosPendientes = pedidosFuente.stream()
+                .map(p -> new Pedido(p.getIdPedido(), p.getIdCliente(), p.getDestino(),
+                        p.getCantidadSolicitada(), p.getHorasLimite(), p.getFechaIngreso()))
+                .toList();
 
-            bloqueosFuente = !bloqueosRecibidos.isEmpty()
-                    ? bloqueosRecibidos
-                    : repositorioOperacion.obtenerBloqueosManuales();
+        List<Bloqueo> bloqueosFuente = !bloqueosRecibidos.isEmpty()
+                ? bloqueosRecibidos
+                : repositorioOperacion.obtenerBloqueosManuales();
 
-            mantenimientosFuente = new ArrayList<>(mantenimientosRecibidos);
-            if (mantenimientosFuente.isEmpty()) {
-                for (var pendiente : repositorioOperacion.obtenerMantenimientosManuales()) {
-                    resolverMantenimientosBimensuales(pendiente, mantenimientosFuente);
-                }
+        List<Mantenimiento> mantenimientosFuente = new ArrayList<>(mantenimientosRecibidos);
+        if (mantenimientosFuente.isEmpty()) {
+            for (var pendiente : repositorioOperacion.obtenerMantenimientosManuales()) {
+                resolverMantenimientosBimensuales(pendiente, mantenimientosFuente);
             }
         }
 
