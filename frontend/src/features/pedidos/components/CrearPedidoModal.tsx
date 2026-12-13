@@ -1,15 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { MapPin, PackagePlus, X } from 'lucide-react';
+import { MapPin, PackagePlus, Upload, X } from 'lucide-react';
 import { escenariosApi } from '../../../services/escenariosApi';
+import { archivosApi } from '../../../services/archivosApi';
 import { configuracionApi } from '../../../services/configuracionApi';
 import { useScenarioStore } from '../../../store/scenarioStore';
 import { useMapStore } from '../../../store/mapStore';
+import { SubidaArchivoModalPanel } from '../../archivos/components/SubidaArchivoModalPanel';
+import { construirArchivoPedidoManual } from '../../archivos/utils/generarArchivoManual';
 
 interface Props {
   abierto: boolean;
   onCerrar: () => void;
+  modo?: 'vivo' | 'programar';
+  permitirArchivo?: boolean;
+  permitirMapa?: boolean;
+  onProgramado?: (mensaje: string) => void;
 }
 
 const PLAZOS_ENTREGA = [
@@ -22,7 +29,24 @@ const PLAZOS_ENTREGA = [
 
 type PlazoHoras = (typeof PLAZOS_ENTREGA)[number]['horas'];
 
-export const CrearPedidoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
+const fechaLocalHoy = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const horaLocalAhora = () => {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+export const CrearPedidoModal: React.FC<Props> = ({
+  abierto,
+  onCerrar,
+  modo = 'vivo',
+  permitirArchivo = modo === 'vivo',
+  permitirMapa = modo === 'vivo',
+  onProgramado,
+}) => {
+  const esProgramar = modo === 'programar';
   const ejecucion = useScenarioStore((s) => s.ejecucion);
   const queryClient = useQueryClient();
   const { pathname } = useLocation();
@@ -47,9 +71,12 @@ export const CrearPedidoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
   const [posY, setPosY] = useState('10');
   const [cantidadSolicitada, setCantidadSolicitada] = useState('1');
   const [horasLimite, setHorasLimite] = useState<PlazoHoras>(36);
+  const [fechaIngreso, setFechaIngreso] = useState(fechaLocalHoy);
+  const [horaIngreso, setHoraIngreso] = useState(horaLocalAhora);
+  const [pestana, setPestana] = useState<'manual' | 'archivo'>('manual');
   const [errorLocal, setErrorLocal] = useState<string | null>(null);
 
-  const eligiendoEnMapa = abierto && modoSeleccionMapa === 'pedido';
+  const eligiendoEnMapa = abierto && permitirMapa && modoSeleccionMapa === 'pedido';
 
   useEffect(() => {
     if (!abierto) {
@@ -57,8 +84,24 @@ export const CrearPedidoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
         limpiarPuntoMapa();
       }
       setErrorLocal(null);
+      setPestana('manual');
+    } else if (esProgramar) {
+      setFechaIngreso(fechaLocalHoy());
+      setHoraIngreso(horaLocalAhora());
     }
-  }, [abierto, limpiarPuntoMapa]);
+  }, [abierto, esProgramar, limpiarPuntoMapa]);
+
+  useEffect(() => {
+    if (!abierto) return;
+    const alTecla = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopImmediatePropagation();
+        onCerrar();
+      }
+    };
+    window.addEventListener('keydown', alTecla, true);
+    return () => window.removeEventListener('keydown', alTecla, true);
+  }, [abierto, onCerrar]);
 
   useEffect(() => {
     if (!eligiendoEnMapa || !puntoSeleccionadoMapa) return;
@@ -69,6 +112,18 @@ export const CrearPedidoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
 
   const mutation = useMutation({
     mutationFn: async () => {
+      if (esProgramar) {
+        const archivo = construirArchivoPedidoManual({
+          idCliente: idCliente.trim(),
+          posX: Number(posX),
+          posY: Number(posY),
+          cantidadSolicitada: Number(cantidadSolicitada),
+          horasLimite,
+          fechaIngreso,
+          horaIngreso,
+        });
+        return archivosApi.cargarPedidos(archivo);
+      }
       if (!ejecucion) throw new Error('No hay una ejecución activa.');
       return escenariosApi.crearPedido(ejecucion.idEjecucion, {
         idCliente: idCliente.trim(),
@@ -79,8 +134,13 @@ export const CrearPedidoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
       });
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['pedidos'] });
-      void queryClient.invalidateQueries({ queryKey: ['estado-operacion'] });
+      if (esProgramar) {
+        void queryClient.invalidateQueries({ queryKey: ['archivos-cargados'] });
+        onProgramado?.(`Pedido programado para ${fechaIngreso} ${horaIngreso || '00:00'} (${idCliente.trim()}).`);
+      } else {
+        void queryClient.invalidateQueries({ queryKey: ['pedidos'] });
+        void queryClient.invalidateQueries({ queryKey: ['estado-operacion'] });
+      }
       onCerrar();
     },
   });
@@ -133,7 +193,7 @@ export const CrearPedidoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
 
   return (
     <div
-      className="fixed inset-0 z-[2200] flex items-center justify-center bg-slate-950/60 px-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[10050] flex items-center justify-center bg-slate-950/60 px-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="titulo-crear-pedido"
@@ -145,7 +205,7 @@ export const CrearPedidoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
           <h2 id="titulo-crear-pedido" className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-white">
             <PackagePlus className="h-5 w-5 text-cyan-600 dark:text-cyan-400" aria-hidden />
-            Crear pedido
+            {esProgramar ? 'Programar pedido' : 'Crear pedido'}
           </h2>
           <button
             type="button"
@@ -158,6 +218,53 @@ export const CrearPedidoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
           </button>
         </div>
 
+        {permitirArchivo && (
+          <div role="tablist" aria-label="Modo de registro de pedido" className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800/80">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={pestana === 'manual'}
+              onClick={() => setPestana('manual')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
+                pestana === 'manual'
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+              }`}
+            >
+              <PackagePlus className="h-3.5 w-3.5" aria-hidden />
+              Manual
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={pestana === 'archivo'}
+              onClick={() => setPestana('archivo')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
+                pestana === 'archivo'
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+              }`}
+            >
+              <Upload className="h-3.5 w-3.5" aria-hidden />
+              Subir archivo
+            </button>
+          </div>
+        )}
+
+        {pestana === 'archivo' && permitirArchivo ? (
+          <div className="mt-4 space-y-4">
+            <SubidaArchivoModalPanel categoria="orders" acento="cyan" />
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={onCerrar}
+                className="h-9 rounded-lg border border-slate-300 px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        ) : (
         <form onSubmit={enviar} className="mt-4 space-y-3.5">
           <div className="grid grid-cols-2 gap-2.5">
             <div>
@@ -194,17 +301,19 @@ export const CrearPedidoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
               <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
                 Destino (0–{maxX}, 0–{maxY})
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  if (pathname !== '/') navigate('/');
-                  iniciarSeleccionMapa('pedido');
-                }}
-                className="inline-flex items-center gap-1 text-xs font-medium text-cyan-700 hover:text-cyan-600 dark:text-cyan-400 dark:hover:text-cyan-300"
-              >
-                <MapPin className="h-3.5 w-3.5" aria-hidden />
-                Elegir en el mapa
-              </button>
+              {permitirMapa && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (pathname !== '/') navigate('/');
+                    iniciarSeleccionMapa('pedido');
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-cyan-700 hover:text-cyan-600 dark:text-cyan-400 dark:hover:text-cyan-300"
+                >
+                  <MapPin className="h-3.5 w-3.5" aria-hidden />
+                  Elegir en el mapa
+                </button>
+              )}
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <label className="block">
@@ -264,6 +373,32 @@ export const CrearPedidoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
             </div>
           </fieldset>
 
+          {esProgramar && (
+            <div>
+              <span className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Fecha y hora de ingreso programada
+              </span>
+              <div className="grid grid-cols-2 gap-2.5">
+                <input
+                  type="date"
+                  min="2026-01-01"
+                  max="2028-12-31"
+                  value={fechaIngreso}
+                  onChange={(e) => setFechaIngreso(e.target.value)}
+                  aria-label="Fecha de ingreso"
+                  className={campo}
+                />
+                <input
+                  type="time"
+                  value={horaIngreso}
+                  onChange={(e) => setHoraIngreso(e.target.value)}
+                  aria-label="Hora de ingreso"
+                  className={campo}
+                />
+              </div>
+            </div>
+          )}
+
           {errorMensaje && (
             <p role="alert" className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
               {errorMensaje}
@@ -284,10 +419,11 @@ export const CrearPedidoModal: React.FC<Props> = ({ abierto, onCerrar }) => {
               disabled={mutation.isPending}
               className="h-9 rounded-lg bg-cyan-600 px-4 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
             >
-              {mutation.isPending ? 'Creando…' : 'Crear pedido'}
+              {mutation.isPending ? (esProgramar ? 'Programando…' : 'Creando…') : (esProgramar ? 'Programar pedido' : 'Crear pedido')}
             </button>
           </div>
         </form>
+        )}
       </div>
     </div>
   );

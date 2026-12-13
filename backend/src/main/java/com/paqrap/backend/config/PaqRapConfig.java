@@ -128,26 +128,36 @@ public class PaqRapConfig {
     }
 
     /**
-     * Carga bajo demanda los archivos oficiales del curso (pedidos, bloqueos, mantenimiento).
-     * En el contexto Spring utiliza {@link PostgresCargadorRecursos} (sin caché global en RAM).
+     * Lector de los archivos oficiales directo desde disco (sin base de datos). Lo usan las
+     * pruebas; la aplicación usa {@link #cargadorRecursosBean}.
      */
     public CargadorRecursos cargadorRecursos(String carpetaDatos) {
-        if ("data".equals(carpetaDatos) && !java.nio.file.Files.isDirectory(java.nio.file.Path.of(carpetaDatos))) {
-            for (String candidata : List.of("algoritmo/data", "../algoritmo/data")) {
-                if (java.nio.file.Files.isDirectory(java.nio.file.Path.of(candidata))) {
-                    carpetaDatos = candidata;
-                    break;
-                }
-            }
-        }
-        CargadorRecursos cargador = new CargadorRecursos(carpetaDatos, "config");
+        CargadorRecursos cargador = new CargadorRecursos(resolverCarpetaDatos(carpetaDatos), "config");
         cargador.precargarTodo();
         return cargador;
     }
 
+    private static String resolverCarpetaDatos(String carpetaDatos) {
+        if ("data".equals(carpetaDatos) && !java.nio.file.Files.isDirectory(java.nio.file.Path.of(carpetaDatos))) {
+            for (String candidata : List.of("algoritmo/data", "../algoritmo/data")) {
+                if (java.nio.file.Files.isDirectory(java.nio.file.Path.of(candidata))) {
+                    return candidata;
+                }
+            }
+        }
+        return carpetaDatos;
+    }
+
+    /**
+     * Las simulaciones leen los datos oficiales (pedidos, bloqueos, mantenimiento) de PostgreSQL,
+     * mes a mes. Antes leían los .txt de disco, así que «Borrar todo» / «Cargar» de Configuración
+     * no tenían efecto en la simulación. Los archivos de disco solo siembran la BD
+     * (DatabaseSeederRunner) y dan la configuración de los algoritmos.
+     */
     @Bean
-    public CargadorRecursos cargadorRecursosBean(@Value("${paqrap.datos.carpeta:data}") String carpetaDatos) {
-        return cargadorRecursos(carpetaDatos);
+    public CargadorRecursos cargadorRecursosBean(@Value("${paqrap.datos.carpeta:data}") String carpetaDatos,
+            JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
+        return new PostgresCargadorRecursos(resolverCarpetaDatos(carpetaDatos), "config", jdbcTemplate, objectMapper);
     }
 
     public ServicioPlanificacion servicioPlanificacion(Ciudad ciudad, ConfiguracionOperacion configuracionOperacion,
