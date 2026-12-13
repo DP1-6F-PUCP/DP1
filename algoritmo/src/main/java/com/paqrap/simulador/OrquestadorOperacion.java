@@ -309,13 +309,17 @@ public class OrquestadorOperacion {
             LocalDateTime ahora = contextoProblema.marcaTiempoActual();
             LocalDateTime inicioMinuto = instanteInicioEscenario.truncatedTo(java.time.temporal.ChronoUnit.MINUTES);
             List<Pedido> paraAgregarAlContexto = new ArrayList<>();
+            LocalDateTime ejemploAnterior = null;
+            LocalDateTime ejemploVencido = null;
             for (Pedido p : pedidos) {
                 if (p.getFechaIngreso().isBefore(inicioMinuto)) {
                     anteriores++;
+                    if (ejemploAnterior == null) ejemploAnterior = p.getFechaIngreso();
                     continue;
                 }
                 if (p.getFechaLimite() != null && !p.getFechaLimite().isAfter(ahora)) {
                     vencidos++;
+                    if (ejemploVencido == null) ejemploVencido = p.getFechaLimite();
                     continue;
                 }
                 if (!p.getFechaIngreso().isAfter(ahora)) {
@@ -326,6 +330,10 @@ public class OrquestadorOperacion {
                     programados++;
                     pedidosPorIncorporar.add(p);
                 }
+            }
+            if (anteriores > 0 || vencidos > 0) {
+                log.info("incorporarDatos: {} anteriores al inicio (inicio={}, ejemploIngreso={}), {} vencidos (ahora={}, ejemploLimite={})",
+                        anteriores, instanteInicioEscenario, ejemploAnterior, vencidos, ahora, ejemploVencido);
             }
             if (!paraAgregarAlContexto.isEmpty()) {
                 List<Pedido> nuevos = new ArrayList<>(contextoProblema.pedidos());

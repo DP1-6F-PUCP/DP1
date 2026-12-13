@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.net.URI;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 
@@ -51,7 +52,7 @@ public class SimulacionController {
     public ResponseEntity<ApiResponseDTO<EjecucionEscenarioDTO>> iniciarEscenario(
             @Valid @RequestBody SeleccionarEscenarioRequestDTO request) {
         LocalDateTime fechaInicioSimulada = request.tipo() == TipoEscenario.DIA_A_DIA
-                ? LocalDateTime.now()
+                ? LocalDateTime.now(ZoneId.of("America/Lima"))
                 : request.fechaInicioSimulada() != null
                         ? LocalDateTime.ofInstant(request.fechaInicioSimulada(), ZoneOffset.UTC)
                         : LocalDateTime.now();
