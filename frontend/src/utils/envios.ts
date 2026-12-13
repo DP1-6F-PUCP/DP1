@@ -101,21 +101,17 @@ export function caminoHasta(camino: Point[], paradas: Point[]): Point[] {
 
 /** Colores para distinguir las rutas de un mismo pedido; sin verde, ámbar ni rojo (son del semáforo). */
 const COLORES_RUTA = ['#38bdf8', '#e879f9', '#a78bfa', '#2dd4bf', '#94a3b8'];
-const SEPARACION_PX = 7;
-const ANCHO_MAX_PX = 42;
-
 export interface EstiloRuta {
   color: string;
-  /** Desplazamiento en píxeles, igual en x e y: separa tramos horizontales y verticales a la vez. */
+  /** Desplazamiento en píxeles (0: la línea va sobre la calle). */
   desfase: number;
 }
 
-/** Color y carril de cada ruta resaltada: las que van por las mismas calles quedan en paralelo. */
+/**
+ * Color de cada ruta resaltada de un pedido. Todas van sobre la calle: donde comparten tramo se
+ * superponen y se separan solas donde se abren (antes cada una iba corrida en su carril, escalonadas,
+ * y se veían fuera de las calles).
+ */
 export function estilosDeRutas(ids: string[]): Map<string, EstiloRuta> {
-  const n = ids.length;
-  const paso = n > 1 ? Math.min(SEPARACION_PX, ANCHO_MAX_PX / (n - 1)) : 0;
-  return new Map(ids.map((id, i) => [id, {
-    color: COLORES_RUTA[i % COLORES_RUTA.length],
-    desfase: n > 1 ? (i - (n - 1) / 2) * paso : 0,
-  }]));
+  return new Map(ids.map((id, i) => [id, { color: COLORES_RUTA[i % COLORES_RUTA.length], desfase: 0 }]));
 }

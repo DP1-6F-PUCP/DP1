@@ -13,27 +13,12 @@ const ESCENARIO: Record<TipoEscenarioBackend, { corto: string; nombre: string; c
 
 /**
  * La simulación en curso, en una sola pieza al pie de la barra lateral: qué escenario corre, si está
- * activa o en pausa (punto verde o ámbar) y sus controles: registrar (solo en tiempo real),
- * reanudar (en pausa) y detener. Reemplaza a la barra superior, que le quitaba alto al mapa.
+ * activa o en pausa (punto verde o ámbar) y sus controles: reanudar (en pausa) y detener. Reemplaza a la barra superior, que le quitaba alto al mapa.
  */
-export const ControlesOperacion: React.FC<{ onNuevoPedido: () => void; onNuevoBloqueo: () => void }> = ({ onNuevoPedido, onNuevoBloqueo }) => {
+export const ControlesOperacion: React.FC = () => {
   const { ejecucion, reanudar, detener, isReanudando, isDeteniendo } = useEscenario();
   const pausada = ejecucion?.estado === 'PAUSADA';
   const puedeControlar = ejecucion?.estado === 'EN_CURSO' || ejecucion?.estado === 'INICIADA' || pausada;
-
-  const [menuAbierto, setMenuAbierto] = useState(false);
-  const registrarRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!menuAbierto) return;
-    const alClic = (e: MouseEvent) => { if (!registrarRef.current?.contains(e.target as Node)) setMenuAbierto(false); };
-    const alTecla = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuAbierto(false); };
-    window.addEventListener('mousedown', alClic);
-    window.addEventListener('keydown', alTecla);
-    return () => {
-      window.removeEventListener('mousedown', alClic);
-      window.removeEventListener('keydown', alTecla);
-    };
-  }, [menuAbierto]);
 
   const stop = async () => {
     if (!ejecucion) return;
@@ -42,11 +27,6 @@ export const ControlesOperacion: React.FC<{ onNuevoPedido: () => void; onNuevoBl
     });
     if (ok) detener(ejecucion.idEjecucion);
   };
-
-  const opciones = [
-    { Icono: PackagePlus, color: 'text-cyan-400', titulo: 'Nuevo pedido', detalle: 'Cliente, destino y plazo', abrir: onNuevoPedido },
-    { Icono: Ban, color: 'text-amber-400', titulo: 'Nuevo bloqueo vial', detalle: 'Tramos cerrados y horario', abrir: onNuevoBloqueo },
-  ];
 
   // Sin ejecución, el hueco conserva las tres zonas de la barra.
   if (!ejecucion) return <span aria-hidden />;
@@ -62,30 +42,6 @@ export const ControlesOperacion: React.FC<{ onNuevoPedido: () => void; onNuevoBl
       </span>
       {puedeControlar && (
         <>
-          {ejecucion.tipoEscenario === 'DIA_A_DIA' && (
-            <div ref={registrarRef} className="relative">
-              <button type="button" id="btn-registrar" aria-haspopup="menu" aria-expanded={menuAbierto}
-                aria-label="Registrar pedido o bloqueo" title="Registrar pedido o bloqueo"
-                onClick={() => setMenuAbierto((v) => !v)} className={`${BOTON_BARRA} text-cyan-300 hover:bg-cyan-500/15`}>
-                <Plus className="h-5 w-5" aria-hidden />
-              </button>
-              {menuAbierto && (
-                <div role="menu" aria-label="Registrar en operación"
-                  className="tema-panel absolute bottom-0 left-[calc(100%+12px)] w-56 overflow-hidden rounded-xl border border-[var(--color-sidebar-border)] bg-[var(--color-sidebar-background)] p-1.5 shadow-2xl">
-                  {opciones.map(({ Icono, color, titulo, detalle, abrir }) => (
-                    <button key={titulo} type="button" role="menuitem" onClick={() => { setMenuAbierto(false); abrir(); }}
-                      className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">
-                      <Icono className={`mt-0.5 h-4 w-4 shrink-0 ${color}`} aria-hidden />
-                      <span>
-                        <span className="block text-xs font-semibold text-white">{titulo}</span>
-                        <span className="block text-[11px] text-slate-400">{detalle}</span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
           {pausada && (
             <button type="button" title="Reanudar" aria-label="Reanudar la simulación" disabled={isReanudando}
               onClick={() => reanudar(ejecucion.idEjecucion)}
@@ -98,6 +54,59 @@ export const ControlesOperacion: React.FC<{ onNuevoPedido: () => void; onNuevoBl
             <Square className="h-4 w-4 fill-current" aria-hidden />
           </button>
         </>
+      )}
+    </div>
+  );
+};
+/**
+ * Registrar pedido o bloqueo (solo en tiempo real y con la operación activa). Va arriba en la
+ * barra lateral, debajo de la bitácora; el menú se abre hacia la derecha, alineado por arriba.
+ */
+export const BotonRegistrar: React.FC<{ onNuevoPedido: () => void; onNuevoBloqueo: () => void }> = ({ onNuevoPedido, onNuevoBloqueo }) => {
+  const { ejecucion } = useEscenario();
+  const activa = ejecucion?.estado === 'EN_CURSO' || ejecucion?.estado === 'INICIADA' || ejecucion?.estado === 'PAUSADA';
+  const [menuAbierto, setMenuAbierto] = useState(false);
+  const registrarRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menuAbierto) return;
+    const alClic = (e: MouseEvent) => { if (!registrarRef.current?.contains(e.target as Node)) setMenuAbierto(false); };
+    const alTecla = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuAbierto(false); };
+    window.addEventListener('mousedown', alClic);
+    window.addEventListener('keydown', alTecla);
+    return () => {
+      window.removeEventListener('mousedown', alClic);
+      window.removeEventListener('keydown', alTecla);
+    };
+  }, [menuAbierto]);
+
+  if (!activa || ejecucion?.tipoEscenario !== 'DIA_A_DIA') return null;
+
+  const opciones = [
+    { Icono: PackagePlus, color: 'text-cyan-400', titulo: 'Nuevo pedido', detalle: 'Cliente, destino y plazo', abrir: onNuevoPedido },
+    { Icono: Ban, color: 'text-amber-400', titulo: 'Nuevo bloqueo vial', detalle: 'Tramos cerrados y horario', abrir: onNuevoBloqueo },
+  ];
+
+  return (
+    <div ref={registrarRef} className="relative">
+      <button type="button" id="btn-registrar" aria-haspopup="menu" aria-expanded={menuAbierto}
+        aria-label="Registrar pedido o bloqueo" title="Registrar pedido o bloqueo"
+        onClick={() => setMenuAbierto((v) => !v)} className={`${BOTON_BARRA} text-cyan-300 hover:bg-cyan-500/15`}>
+        <Plus className="h-5 w-5" aria-hidden />
+      </button>
+      {menuAbierto && (
+        <div role="menu" aria-label="Registrar en operación"
+          className="tema-panel absolute top-0 left-[calc(100%+12px)] w-56 overflow-hidden rounded-xl border border-[var(--color-sidebar-border)] bg-[var(--color-sidebar-background)] p-1.5 shadow-2xl">
+          {opciones.map(({ Icono, color, titulo, detalle, abrir }) => (
+            <button key={titulo} type="button" role="menuitem" onClick={() => { setMenuAbierto(false); abrir(); }}
+              className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">
+              <Icono className={`mt-0.5 h-4 w-4 shrink-0 ${color}`} aria-hidden />
+              <span>
+                <span className="block text-xs font-semibold text-white">{titulo}</span>
+                <span className="block text-[11px] text-slate-400">{detalle}</span>
+              </span>
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );

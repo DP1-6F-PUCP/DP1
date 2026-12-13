@@ -7,7 +7,7 @@ import { CrearPedidoModal } from '../features/pedidos/components/CrearPedidoModa
 import { CrearBloqueoModal } from '../features/bloqueos/components/CrearBloqueoModal';
 import { EventLogButton } from '../features/eventos/components/EventLogButton';
 import { BOTON_BARRA } from '../utils/estilosBarra';
-import { ControlesOperacion } from './ControlesOperacion';
+import { BotonRegistrar, ControlesOperacion } from './ControlesOperacion';
 
 /** Secciones de la aplicación. Operación es el mapa; el resto son páginas de gestión. */
 export const SECCIONES = [
@@ -36,6 +36,7 @@ export const NavegacionLateral: React.FC = () => {
         <div className="flex flex-col items-center gap-2">
           <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#2E5B9A] text-xs font-bold tracking-wide text-white" title="SysMile" aria-hidden>SM</span>
           <EventLogButton />
+          <BotonRegistrar onNuevoPedido={() => setModal('pedido')} onNuevoBloqueo={() => setModal('bloqueo')} />
         </div>
 
         <nav aria-label="Secciones" className="flex flex-col items-center gap-2">
@@ -68,7 +69,7 @@ export const NavegacionLateral: React.FC = () => {
           })}
         </nav>
 
-        <ControlesOperacion onNuevoPedido={() => setModal('pedido')} onNuevoBloqueo={() => setModal('bloqueo')} />
+        <ControlesOperacion />
       </aside>
       <CrearPedidoModal abierto={modal === 'pedido'} onCerrar={() => setModal(null)} />
       <CrearBloqueoModal abierto={modal === 'bloqueo'} onCerrar={() => setModal(null)} />
