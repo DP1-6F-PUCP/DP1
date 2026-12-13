@@ -152,6 +152,21 @@ class ReporteSimulacionTest {
             servicio.detenerEjecucion(diaADia.getIdEjecucion());
         }
 
+        // 2b. Si DIA_A_DIA arrancó con segundos (ej. 14:00:35), un pedido del mismo minuto (14:00:00)
+        // debe incorporarse y no descartarse como anterior al inicio.
+        var diaADiaConSegundos = servicio.seleccionarEscenario(TipoEscenario.DIA_A_DIA,
+                LocalDateTime.of(2026, 12, 13, 9, 54, 32), 1f, .1f, 1f, 1f, List.of());
+        try {
+            var resMismoMinuto = servicio.recibirArchivoConResumen(
+                    new ArchivoEntrada("ventas.202612.txt", "13d09h54m:6,6,CLI-MIN,1,4\n"),
+                    TipoArchivo.PEDIDOS);
+            assertNotNull(resMismoMinuto);
+            assertEquals(1, resMismoMinuto.incorporados(), "El pedido del mismo minuto de inicio debe incorporarse");
+            assertEquals(0, resMismoMinuto.anterioresAlInicio());
+        } finally {
+            servicio.detenerEjecucion(diaADiaConSegundos.getIdEjecucion());
+        }
+
         // 3. Los datos manuales previos también siguen disponibles al iniciar CINCO_DIAS
         var cincoDias = servicio.seleccionarEscenario(TipoEscenario.CINCO_DIAS, fechaDic, 1f, .1f, 1f, 1f, List.of());
         try {

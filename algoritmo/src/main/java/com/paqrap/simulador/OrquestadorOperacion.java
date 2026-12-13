@@ -253,9 +253,10 @@ public class OrquestadorOperacion {
             }
         }
 
+        LocalDateTime inicioMinuto = instanteInicioEscenario.truncatedTo(java.time.temporal.ChronoUnit.MINUTES);
         List<Pedido> pedidosValidos = new ArrayList<>();
         for (Pedido p : contextoInicial.pedidos()) {
-            if (p.getFechaIngreso().isBefore(instanteInicioEscenario)) {
+            if (p.getFechaIngreso().isBefore(inicioMinuto)) {
                 if (p.getEstado() == EstadoPedido.ENTREGADA || !p.getEntregasParciales().isEmpty()) {
                     pedidosValidos.add(p);
                 }
@@ -306,9 +307,10 @@ public class OrquestadorOperacion {
         int vencidos = 0;
         if (pedidos != null && !pedidos.isEmpty()) {
             LocalDateTime ahora = contextoProblema.marcaTiempoActual();
+            LocalDateTime inicioMinuto = instanteInicioEscenario.truncatedTo(java.time.temporal.ChronoUnit.MINUTES);
             List<Pedido> paraAgregarAlContexto = new ArrayList<>();
             for (Pedido p : pedidos) {
-                if (p.getFechaIngreso().isBefore(instanteInicioEscenario)) {
+                if (p.getFechaIngreso().isBefore(inicioMinuto)) {
                     anteriores++;
                     continue;
                 }
